@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { MAP_W, MAP_H, T, PLACES } from '../map.js';
 import { rng } from './textures.js';
+import { buildVendor } from './actors.js';
 
 // Turns the map's tile grid and building list into a 3D district.
 // One tile is one unit. x runs east, z runs south, y is up.
@@ -19,6 +20,16 @@ const STYLE = {
   warehouseA: { wall: 'brick', tint: 0xd0c0b8, roof: 0xc8d2e6 },
   warehouseB: { wall: 'plaster', tint: 0xb8c0c8, roof: 0xa8b6cc },
   tramstop: { wall: 'stone', tint: 0xc8ccd4, roof: 0x86d0b0, flat: true },
+};
+
+const SIGNS = {
+  shopA: "BRACK'S CURIOS",
+  shopB: 'COIL LANE PAWN',
+  arcade: 'CLOCK ARCADE',
+  arcadeTower: 'THE ARCADE',
+  watch: 'CITY WATCH',
+  tramstop: 'BRASSMARKET',
+  warehouseA: 'CANAL STORES',
 };
 
 const WARM = new THREE.Color(1.7, 1.02, 0.4); // brighter than white, so bloom makes it glow
@@ -82,7 +93,8 @@ function hipRoof(w, d, rise, overhang, scale) {
   return g;
 }
 
-export function buildCity(scene, map, tex) {
+// `fx` holds see-through effects, kept apart so the ambient shadow pass can skip them.
+export function buildCity(scene, map, tex, fx) {
   const r = rng(7);
   const lamps = []; // where every lantern hangs; the view lights the nearest few
   const buildings = []; // kept so the view can fade any that hide the player
@@ -300,8 +312,8 @@ export function buildCity(scene, map, tex) {
       roof: new THREE.MeshStandardMaterial({
         map: tex.shingles.map, normalMap: tex.shingles.normalMap, roughness: 0.5, metalness: 0.1, color: style.roof,
       }),
-      lit: new THREE.MeshBasicMaterial({ color: 0xffffff }),
-      dark: new THREE.MeshStandardMaterial({ color: 0x0a101a, roughness: 0.12, metalness: 0.3 }),
+      lit: new THREE.MeshBasicMaterial({ map: tex.windowLit }),
+      dark: new THREE.MeshStandardMaterial({ map: tex.windowDark, color: 0xb4bed2, roughness: 0.12, metalness: 0.3 }),
       trim: new THREE.MeshStandardMaterial({ map: tex.wood.map, roughness: 0.7, color: 0x8a7868 }),
       glow: new THREE.MeshBasicMaterial({ color: style.flat ? TEAL : WARM }),
     };
@@ -310,6 +322,8 @@ export function buildCity(scene, map, tex) {
     walls.position.y = H / 2;
     group.add(walls);
 
+    const lit = [];
+    const dark = [];
     let top = H;
     if (style.flat) {
       const slab = shadowed(new THREE.Mesh(boxUV(b.w + 0.5, 0.3, b.h + 0.5, 3), mats.roof));
@@ -342,11 +356,41 @@ export function buildCity(scene, map, tex) {
         ember.position.set(cx, H + rise + 0.92, cz);
         group.add(ember);
       }
+
+      // A cap along the ridge, and dormer windows on the slopes the camera can see.
+      const alongX = b.w >= b.h;
+      const long = Math.max(b.w, b.h);
+      const hz = Math.min(b.w, b.h) / 2 + 0.35;
+      const ridgeLen = (long / 2 + 0.35 - Math.min(hz, long * 0.3)) * 2;
+      const cap = shadowed(new THREE.Mesh(new THREE.BoxGeometry(alongX ? ridgeLen : 0.24, 0.14, alongX ? 0.24 : ridgeLen), mats.trim));
+      cap.position.y = H + rise;
+      group.add(cap);
+      const dormers = Math.floor(ridgeLen / 3.2);
+      for (let i = 0; i < dormers; i++) {
+        const along = (i - (dormers - 1) / 2) * 3.2;
+        for (const side of alongX ? [1] : [1, -1]) {
+          const out = hz * 0.55 * side;
+          const y = H + rise * 0.45;
+          const dx = alongX ? along : out;
+          const dz = alongX ? out : along;
+          const box = shadowed(new THREE.Mesh(boxUV(0.95, 0.9, 0.95, 3), mats.wall));
+          box.position.set(dx, y + 0.3, dz);
+          group.add(box);
+          const lid = shadowed(new THREE.Mesh(boxUV(1.2, 0.1, 1.2, 2.5), mats.roof));
+          lid.position.set(dx, y + 0.8, dz);
+          group.add(lid);
+          quat.setFromAxisAngle(up, alongX ? 0 : Math.PI / 2);
+          m4.compose(
+            new THREE.Vector3(dx + (alongX ? 0 : side * 0.45), y + 0.36, dz + (alongX ? side * 0.45 : 0)),
+            quat,
+            new THREE.Vector3(0.95, 0.66, 1),
+          );
+          (r() < 0.6 ? lit : dark).push(m4.clone());
+        }
+      }
     }
 
     // Windows on the three faces the camera can see. About half are lit.
-    const lit = [];
-    const dark = [];
     const floors = [];
     for (let y = 1.45; y < H - 0.7; y += 1.5) floors.push(y);
     const place = (len, toLocal, turn) => {
@@ -373,7 +417,7 @@ export function buildCity(scene, map, tex) {
         mesh.setMatrixAt(i, m);
         if (glowing) {
           const k = 0.45 + r() * 0.75;
-          mesh.setColorAt(i, c.setRGB(WARM.r * k, WARM.g * k * (0.85 + r() * 0.2), WARM.b * k * (0.7 + r() * 0.6)));
+          mesh.setColorAt(i, c.setRGB(2.0 * k, 1.55 * k * (0.9 + r() * 0.15), 1.0 * k * (0.7 + r() * 0.5)));
         }
       });
       group.add(mesh);
@@ -386,6 +430,13 @@ export function buildCity(scene, map, tex) {
     const door = new THREE.Mesh(new THREE.BoxGeometry(doorW, doorH, 0.14), mats.trim);
     door.position.set(doorX, doorH / 2, b.h / 2 + 0.03);
     group.add(door);
+    const label = SIGNS[b.kind];
+    if (label) {
+      mats.sign = new THREE.MeshBasicMaterial({ map: tex.sign(label), color: 0xb8b8b8 });
+      const board = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 0.55), mats.sign);
+      board.position.set(doorX, Math.min(3.05, H - 0.45), b.h / 2 + 0.13);
+      group.add(board);
+    }
     const lampXs = [doorX];
     if (b.w > 9) lampXs.push(-b.w / 2 + 1.2, b.w / 2 - 1.2);
     for (const lx of lampXs) lamps.push(new THREE.Vector3(group.position.x + lx, 2.45, b.y + b.h + 0.32));
@@ -465,37 +516,54 @@ export function buildCity(scene, map, tex) {
     });
   }
 
-  // ---- Market stalls and crate stacks ----
+  // ---- Market stalls, vendors, crate stacks and the tram ----
   {
     const clothMats = tex.awnings.map((map) => new THREE.MeshStandardMaterial({ map, roughness: 0.9, side: THREE.DoubleSide }));
     const goodsGeo = new THREE.SphereGeometry(0.12, 8, 6);
     const goodsMats = [0xc94f4f, 0xd9a441, 0x527b68, 0xe16b8c].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6 }));
     const crateMat = new THREE.MeshStandardMaterial({ map: tex.wood.map, normalMap: tex.wood.normalMap, roughness: 0.8, color: 0xc8f0d4 });
+    const barrelGeo = new THREE.CylinderGeometry(0.3, 0.26, 0.8, 12);
     let stallIndex = 0;
     for (const p of map.props) {
       const cx = p.x + p.w / 2;
       const cz = p.y + p.h / 2;
       if (p.kind === 'stall') {
-        const table = shadowed(new THREE.Mesh(boxUV(p.w - 0.3, 0.95, p.h - 0.3, 2), woodMat));
-        table.position.set(cx, 0.475, cz);
+        // The table and awning fill three tiles; the vendor stands in the fourth, in the open.
+        const side = stallIndex % 2 ? 1 : -1;
+        const tw = p.w - 1.2;
+        const tx = cx - side * 0.5;
+        const table = shadowed(new THREE.Mesh(boxUV(tw, 0.95, p.h - 0.3, 2), woodMat));
+        table.position.set(tx, 0.475, cz);
         scene.add(table);
         for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-          const post = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.1, dz < 0 ? 2.5 : 2.0, 0.1), woodMat));
-          post.position.set(cx + dx * (p.w / 2 - 0.1), (dz < 0 ? 2.5 : 2.0) / 2, cz + dz * (p.h / 2 - 0.1));
+          const h = dz < 0 ? 2.5 : 2.0;
+          const post = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.1, h, 0.1), woodMat));
+          post.position.set(tx + dx * (tw / 2 - 0.05), h / 2, cz + dz * (p.h / 2 - 0.1));
           scene.add(post);
         }
-        const awning = shadowed(new THREE.Mesh(new THREE.BoxGeometry(p.w + 0.5, 0.05, p.h + 0.7), clothMats[stallIndex % clothMats.length]));
-        awning.position.set(cx, 2.27, cz);
+        const awning = shadowed(new THREE.Mesh(new THREE.BoxGeometry(tw + 0.5, 0.05, p.h + 0.7), clothMats[stallIndex % clothMats.length]));
+        awning.position.set(tx, 2.27, cz);
         awning.rotation.x = Math.atan2(0.5, p.h);
         scene.add(awning);
-        const goods = new THREE.InstancedMesh(goodsGeo, goodsMats[(stallIndex + 1) % goodsMats.length], 28);
-        for (let i = 0; i < 28; i++) {
-          goods.setMatrixAt(i, m4.makeTranslation(cx + (r() - 0.5) * (p.w - 0.8), 1.04, cz + (r() - 0.5) * (p.h - 0.8)));
+        const goods = new THREE.InstancedMesh(goodsGeo, goodsMats[(stallIndex + 1) % goodsMats.length], 26);
+        for (let i = 0; i < 26; i++) {
+          goods.setMatrixAt(i, m4.makeTranslation(tx + (r() - 0.5) * (tw - 0.6), 1.04, cz + (r() - 0.5) * (p.h - 0.8)));
         }
         goods.castShadow = true;
         scene.add(goods);
-        lamps.push(new THREE.Vector3(cx, 1.85, p.y + p.h + 0.12));
+        lamps.push(new THREE.Vector3(tx, 1.85, p.y + p.h + 0.12));
+
+        const vx = cx + side * (p.w / 2 - 0.5);
+        const vendor = buildVendor(r);
+        vendor.group.position.set(vx, 0, cz + 0.35);
+        scene.add(vendor.group);
+        animated.push(vendor.animate);
+        const barrel = shadowed(new THREE.Mesh(barrelGeo, woodMat));
+        barrel.position.set(vx, 0.4, cz - 0.55);
+        scene.add(barrel);
         stallIndex++;
+      } else if (p.kind === 'tram') {
+        buildTram(cx, cz, p.w);
       } else {
         for (let x = p.x; x < p.x + p.w; x++) {
           for (let z = p.y; z < p.y + p.h; z++) {
@@ -514,6 +582,99 @@ export function buildCity(scene, map, tex) {
         }
       }
     }
+  }
+
+  // A lumen-powered tram: green and cream body, lit windows, a glowing cell on the roof.
+  function buildTram(cx, cz, len) {
+    const tram = new THREE.Group();
+    tram.position.set(cx, 0, cz);
+    const paint = (color, rough = 0.45, metal = 0.3) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
+    const add = (geo, mat, x, y, z) => {
+      const m = shadowed(new THREE.Mesh(geo, mat));
+      m.position.set(x, y, z);
+      tram.add(m);
+      return m;
+    };
+    const L = len - 0.5;
+    add(new THREE.BoxGeometry(L - 0.6, 0.3, 1.3), ironMat, 0, 0.32, 0);
+    for (const x of [-L / 2 + 1.1, L / 2 - 1.1]) {
+      for (const z of [-0.5, 0.5]) add(new THREE.CylinderGeometry(0.26, 0.26, 0.12, 14).rotateX(Math.PI / 2), ironMat, x, 0.26, z);
+    }
+    add(new THREE.BoxGeometry(L, 0.85, 1.7), paint(0x3f6b58), 0, 0.9, 0);
+    add(new THREE.BoxGeometry(L, 0.06, 1.74), brassMat, 0, 1.34, 0);
+    add(new THREE.BoxGeometry(L, 0.75, 1.66), paint(0xd8ccae, 0.6, 0.1), 0, 1.72, 0);
+    add(new THREE.BoxGeometry(L + 0.3, 0.12, 1.9), paint(0x2c4a3e), 0, 2.16, 0);
+    add(new THREE.CylinderGeometry(0.85, 0.85, L + 0.1, 16, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2), paint(0x35574a), 0, 2.18, 0).scale.y = 0.3;
+    const glassTex = tex.windowLit.clone();
+    glassTex.repeat.set(7, 1);
+    glassTex.needsUpdate = true;
+    const glass = new THREE.MeshBasicMaterial({ map: glassTex, color: new THREE.Color(1.5, 1.2, 0.8) });
+    for (const z of [-0.84, 0.84]) {
+      const row = new THREE.Mesh(new THREE.PlaneGeometry(L - 0.9, 0.55), glass);
+      row.position.set(0, 1.74, z);
+      if (z < 0) row.rotation.y = Math.PI;
+      tram.add(row);
+    }
+    const lampMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.3, 1.2) });
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 8), lampMat);
+    head.position.set(-L / 2 - 0.02, 1.0, 0);
+    tram.add(head);
+    const cell = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.2, 0.4), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 1.5, 1.3) }));
+    cell.position.set(1, 2.52, 0);
+    tram.add(cell);
+    add(new THREE.BoxGeometry(1.5, 0.08, 0.9), brassMat, 1, 2.36, 0);
+    // Pantograph up to the overhead wire.
+    add(new THREE.BoxGeometry(0.05, 1.5, 0.05), ironMat, -1.2, 3.1, 0).rotation.z = 0.45;
+    add(new THREE.BoxGeometry(0.05, 1.5, 0.05), ironMat, -0.55, 3.1, 0).rotation.z = -0.45;
+    add(new THREE.BoxGeometry(0.06, 0.06, 1.1), ironMat, -0.88, 3.82, 0);
+    scene.add(tram);
+    lamps.push(new THREE.Vector3(cx - L / 2 - 0.6, 1.4, cz + 1.2));
+    animated.push((t) => {
+      cell.scale.y = 1 + Math.sin(t * 3.1) * 0.08;
+    });
+  }
+
+  // ---- Strings of small lanterns over the market ----
+  {
+    const bulbs = [];
+    const cable = new THREE.LineBasicMaterial({ color: 0x06080c });
+    const string = (a, b, sag, n) => {
+      const at = (f) => new THREE.Vector3().lerpVectors(a, b, f).setY(a.y + (b.y - a.y) * f - sag * 4 * f * (1 - f));
+      const pts = [];
+      for (let i = 0; i <= 20; i++) pts.push(at(i / 20));
+      scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), cable));
+      for (let i = 1; i <= n; i++) bulbs.push(at(i / (n + 1)));
+    };
+    for (const sx of [34, 42, 50]) {
+      for (const off of [0.4, 3.6]) {
+        string(new THREE.Vector3(sx + off, 2.75, 23.1), new THREE.Vector3(sx + off, 2.75, 26.9), 0.4, 5);
+      }
+    }
+    for (const z of [18.5, 31.5]) {
+      string(new THREE.Vector3(30.1, 4.4, z), new THREE.Vector3(45, 4.6, z), 1.1, 11);
+      string(new THREE.Vector3(45, 4.6, z), new THREE.Vector3(59.9, 4.4, z), 1.1, 11);
+    }
+    for (const z of [18.5, 31.5]) {
+      const pole = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 4.6, 8), ironMat));
+      pole.position.set(45, 2.3, z);
+      scene.add(pole);
+    }
+    const mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.075, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }), bulbs.length);
+    const tints = [new THREE.Color(3, 2, 0.8), new THREE.Color(3, 1.1, 0.7), new THREE.Color(2.6, 2.4, 1.8)];
+    bulbs.forEach((p, i) => {
+      mesh.setMatrixAt(i, m4.makeTranslation(p.x, p.y - 0.08, p.z));
+      mesh.setColorAt(i, tints[i % tints.length]);
+    });
+    scene.add(mesh);
+  }
+
+  // ---- Street grates where lumen glows up from the mains below ----
+  const grateSpots = [[28, 16], [45, 16], [62, 16], [28, 34], [62, 34], [45, 34], [14, 8], [79, 25], [61.5, 25], [20, 36.5]];
+  {
+    const mat = new THREE.MeshBasicMaterial({ map: tex.grate, color: new THREE.Color(0.9, 2.2, 2.0) });
+    const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.9, 0.9).rotateX(-Math.PI / 2), mat, grateSpots.length);
+    grateSpots.forEach(([x, z], i) => mesh.setMatrixAt(i, m4.makeTranslation(x, 0.016, z)));
+    scene.add(mesh);
   }
 
   // ---- The rest of Veyra: dark towers with lit windows beyond the district ----
@@ -549,11 +710,44 @@ export function buildCity(scene, map, tex) {
       caps.setMatrixAt(i, m4.makeTranslation(p.x, p.y + 0.21, p.z));
     });
     scene.add(glass, caps);
+
+    // A soft cone of lit rain and mist under every lantern.
+    const shaftMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `
+        varying float vDown;
+        varying float vEdge;
+        void main() {
+          vDown = 0.5 - position.y;
+          vec4 view = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+          vec3 n = normalize(normalMatrix * mat3(instanceMatrix) * normal);
+          vEdge = abs(dot(n, normalize(-view.xyz)));
+          gl_Position = projectionMatrix * view;
+        }`,
+      fragmentShader: `
+        varying float vDown;
+        varying float vEdge;
+        void main() {
+          // clamp first: a negative number raised to a power is undefined and would blacken the screen
+          float a = pow(clamp(1.0 - vDown, 0.0, 1.0), 1.6) * pow(clamp(vEdge, 0.0, 1.0), 1.5) * 0.2;
+          gl_FragColor = vec4(1.0, 0.62, 0.26, a);
+        }`,
+    });
+    const shafts = new THREE.InstancedMesh(new THREE.ConeGeometry(0.62, 1, 20, 1, true), shaftMat, lamps.length);
+    lamps.forEach((p, i) => {
+      shafts.setMatrixAt(i, m4.compose(new THREE.Vector3(p.x, p.y / 2, p.z), new THREE.Quaternion(), new THREE.Vector3(p.y, p.y, p.y)));
+    });
+    shafts.frustumCulled = false;
+    fx.add(shafts);
   }
 
   return {
     lamps,
     buildings,
+    grateSpots,
     update(time) {
       for (const fn of animated) fn(time);
     },

@@ -10,6 +10,7 @@ const hud = new Hud(game);
 
 let last = performance.now();
 function frame(now) {
+  view.adapt((now - last) / 1000);
   const dt = Math.min(now - last, 50) / 1000;
   last = now;
   game.update(dt, input.read());

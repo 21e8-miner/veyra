@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { TILE } from '../config.js';
 import { makeTextures } from './textures.js';
 import { buildCity } from './city.js';
 import { PlayerFigure, GuardFigure } from './actors.js';
-import { Rain, BlinkEffect } from './effects.js';
+import { Rain, BlinkEffect, Splashes, Motes } from './effects.js';
 
 const S = 1 / TILE;
 const NIGHT = 0x070b14;
@@ -18,10 +19,11 @@ const LAMP_REACH = 15;
 
 // Final colour pass: darkens the corners and leans shadows cool and highlights warm.
 const GRADE = {
-  uniforms: { tDiffuse: { value: null } },
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 } },
   vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
     uniform sampler2D tDiffuse;
+    uniform float uTime;
     varying vec2 vUv;
     void main() {
       vec4 c = texture2D(tDiffuse, vUv);
@@ -29,6 +31,9 @@ const GRADE = {
       c.rgb = mix(c.rgb * vec3(0.95, 0.99, 1.07), c.rgb * vec3(1.06, 1.0, 0.92), smoothstep(0.0, 0.6, luma));
       vec2 d = vUv - 0.5;
       c.rgb *= 1.0 - smoothstep(0.28, 0.95, dot(d, d) * 2.2) * 0.75;
+      // A little film grain keeps dark areas from looking flat.
+      float grain = fract(sin(dot(vUv * 800.0 + uTime, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+      c.rgb += grain * 0.012;
       gl_FragColor = c;
     }`,
 };
@@ -60,8 +65,12 @@ export class View {
     moon.shadow.normalBias = 0.04;
     scene.add(moon, moon.target);
 
+    // See-through effects live in their own group so the ambient shadow pass can skip them.
+    const fx = (this.fx = new THREE.Group());
+    scene.add(fx);
+
     const tex = makeTextures();
-    this.city = buildCity(scene, game.map, tex);
+    this.city = buildCity(scene, game.map, tex, fx);
     this.lampLights = [];
     for (let i = 0; i < LAMP_LIGHTS; i++) {
       const l = new THREE.PointLight(0xffb060, 0, 11, 2);
@@ -70,9 +79,17 @@ export class View {
     }
 
     this.playerFigure = new PlayerFigure(scene);
-    this.guardFigure = new GuardFigure(scene, tex.icons);
-    this.rain = new Rain(scene);
-    this.blink = new BlinkEffect(scene);
+    this.guardFigure = new GuardFigure(scene, tex.icons, fx);
+    this.rain = new Rain(fx);
+    this.splashes = new Splashes(fx);
+    this.blink = new BlinkEffect(fx);
+    this.motes = new Motes(fx, [
+      { x: 45, z: 43, w: 5.5, d: 13, y: -0.4, count: 70, height: 3 },
+      { x: 74.5, z: 8, w: 22, d: 13, y: 5, count: 80, height: 5 },
+      { x: 74.5, z: 15, w: 20, d: 2, count: 30 },
+      { x: 83, z: 45, w: 2, d: 1.5, y: 2.5, count: 12, height: 2 },
+      ...this.city.grateSpots.map(([x, z]) => ({ x, z, w: 0.8, d: 0.8, count: 7, height: 2.2 })),
+    ]);
     game.player.onBlink = (from, to) => this.blink.play(from, to);
 
     // The goal: a brass diamond turning above the bank door, with a ring on the ground.
@@ -80,18 +97,33 @@ export class View {
     this.goal = new THREE.Mesh(new THREE.OctahedronGeometry(0.3), brass);
     this.goalRing = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.65, 4).rotateX(-Math.PI / 2), brass);
     this.goalRing.position.set(game.goal.x * S, 0.04, game.goal.y * S);
-    scene.add(this.goal, this.goalRing);
+    fx.add(this.goal, this.goalRing);
 
     const size = new THREE.Vector2(1, 1);
     const targetBuffer = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
     this.composer = new EffectComposer(renderer, targetBuffer);
     this.composer.addPass(new RenderPass(scene, this.camera));
+    // Ambient shadowing: darkens creases where walls meet the ground and objects sit on it.
+    this.ao = new GTAOPass(scene, this.camera, 1, 1);
+    this.ao.updateGtaoMaterial({ radius: 0.7, distanceExponent: 1.4, thickness: 1.2, scale: 1.25, samples: 8 });
+    this.ao.blendIntensity = 1;
+    const renderAo = this.ao.render.bind(this.ao);
+    this.ao.render = (...args) => {
+      fx.visible = false;
+      renderAo(...args);
+      fx.visible = true;
+    };
+    this.composer.addPass(this.ao);
     this.bloom = new UnrealBloomPass(size, 0.55, 0.65, 0.9);
     this.composer.addPass(this.bloom);
-    this.composer.addPass(new ShaderPass(GRADE));
+    this.grade = new ShaderPass(GRADE);
+    this.composer.addPass(this.grade);
     this.composer.addPass(new OutputPass());
 
     this.time = 0;
+    this.quality = 0; // 0 = everything on; rises if the computer cannot keep up
+    this.slow = 0;
+    this.settle = 0;
     this.ray = { o: new THREE.Vector3(), d: new THREE.Vector3() };
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -100,13 +132,34 @@ export class View {
   resize() {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const ratio = this.quality >= 2 ? 1 : Math.min(window.devicePixelRatio || 1, 2);
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h);
     this.composer.setPixelRatio(ratio);
     this.composer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+  }
+
+  // Called with the real time between frames. If frames stay slow, turn off the costliest
+  // effects one step at a time: first ambient shadowing, then sharpness, then shadow detail.
+  adapt(frameSeconds) {
+    if (this.quality >= 3 || document.visibilityState !== 'visible' || frameSeconds > 0.1) return;
+    this.settle += frameSeconds;
+    if (this.settle < 3) return; // ignore the stutter while the page first loads
+    this.slow = frameSeconds > 1 / 45 ? this.slow + frameSeconds : Math.max(0, this.slow - frameSeconds * 2);
+    if (this.slow < 1.5) return;
+    this.slow = 0;
+    this.settle = 1.5;
+    this.quality++;
+    if (this.quality === 1) this.ao.enabled = false;
+    if (this.quality === 2) this.resize();
+    if (this.quality === 3) {
+      this.moon.shadow.mapSize.set(1024, 1024);
+      this.moon.shadow.map?.dispose();
+      this.moon.shadow.map = null;
+      this.rain.lines.visible = false;
+    }
   }
 
   render(dt) {
@@ -135,6 +188,11 @@ export class View {
     this.guardFigure.update(dt, game.guard, time);
     this.blink.update(dt);
     this.rain.update(time, this.target);
+    // How many screen pixels one world unit covers at a distance of one unit; sizes the point effects.
+    const pixelsPerUnit = this.renderer.domElement.height / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
+    this.splashes.update(time, this.target, pixelsPerUnit);
+    this.motes.update(time, pixelsPerUnit);
+    this.grade.uniforms.uTime.value = time % 100;
     this.city.update(time);
     this.updateLamps(time);
     this.fadeBuildings(dt, px, pz);

@@ -88,6 +88,7 @@ export class CityMap {
     this.rect(46, 46, 2, 2, GROUND);
     B(64, 38, 10, 4, 'tramstop', 3);
     this.rect(64, 44, 24, 2, TRACK);
+    P(79, 44, 7, 2, 'tram'); // parked on the rails
   }
 
   // The name shown in the interface for where the player is standing.

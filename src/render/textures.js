@@ -438,6 +438,60 @@ function awarenessIcons() {
   };
 }
 
+// A window with a frame and glazing bars. Lit ones have curtains; dark ones catch a streak of moonlight.
+function windowPane(lit) {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 96;
+  const cx = c.getContext('2d');
+  const frame = lit ? '#1a1208' : '#1c2430';
+  cx.fillStyle = frame;
+  cx.fillRect(0, 0, 64, 96);
+  const g = lit ? cx.createLinearGradient(0, 6, 0, 90) : cx.createLinearGradient(0, 0, 64, 96);
+  if (lit) {
+    g.addColorStop(0, '#c98a3a');
+    g.addColorStop(0.6, '#ffd88a');
+    g.addColorStop(1, '#fff0c0');
+  } else {
+    g.addColorStop(0, '#05080e');
+    g.addColorStop(0.44, '#0a121e');
+    g.addColorStop(0.5, '#33455f');
+    g.addColorStop(0.56, '#0a121e');
+    g.addColorStop(1, '#05080e');
+  }
+  cx.fillStyle = g;
+  cx.fillRect(6, 6, 52, 84);
+  if (lit) {
+    cx.fillStyle = 'rgba(120,60,20,0.4)';
+    cx.fillRect(6, 6, 11, 84);
+    cx.fillRect(47, 6, 11, 84);
+  }
+  cx.fillStyle = frame;
+  cx.fillRect(30, 6, 4, 84);
+  cx.fillRect(6, 33, 52, 4);
+  cx.fillRect(6, 61, 52, 4);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.RepeatWrapping;
+  return t;
+}
+
+// A street grate with lumen glowing up through the bars.
+function grate() {
+  const c = makeCanvas(64);
+  const cx = c.getContext('2d');
+  cx.fillStyle = '#37d6c0';
+  cx.fillRect(6, 6, 52, 52);
+  cx.fillStyle = '#0a0d12';
+  for (let i = 0; i < 6; i++) cx.fillRect(6 + i * 9.4, 4, 5, 56);
+  cx.lineWidth = 5;
+  cx.strokeStyle = '#0a0d12';
+  cx.strokeRect(4, 4, 56, 56);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 export function makeTextures() {
   return {
     cobbles: cobbles(),
@@ -455,6 +509,9 @@ export function makeTextures() {
       stripes('#d9a441', '#3b4a5c'),
       stripes('#e16b8c', '#e9dcc0'),
     ],
+    windowLit: windowPane(true),
+    windowDark: windowPane(false),
+    grate: grate(),
     icons: awarenessIcons(),
     sign,
   };

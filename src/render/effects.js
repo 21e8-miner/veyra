@@ -119,3 +119,112 @@ export class BlinkEffect {
     this.flashes[1].intensity = this.flash * 45;
   }
 }
+
+// Raindrops hitting the ground: small rings that appear, widen and fade.
+// Each one picks a new random spot every time it restarts.
+export class Splashes {
+  constructor(scene, count = 500) {
+    const seeds = new Float32Array(count * 3);
+    for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random();
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(seeds, 3));
+    this.uniforms = { uTime: { value: 0 }, uCentre: { value: new THREE.Vector3() }, uScale: { value: 1 } };
+    const mat = new THREE.ShaderMaterial({
+      uniforms: this.uniforms,
+      transparent: true,
+      depthWrite: false,
+      vertexShader: `
+        uniform float uTime;
+        uniform vec3 uCentre;
+        uniform float uScale;
+        varying float vLife;
+        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        void main() {
+          const vec2 box = vec2(34.0, 26.0);
+          float t = uTime * (1.6 + position.z) + position.x * 10.0;
+          float turn = floor(t);
+          vLife = fract(t);
+          vec2 spot = vec2(hash(vec2(position.x, turn)), hash(vec2(position.y, turn + 7.0))) * box;
+          vec3 p = vec3(0.0, 0.03, 0.0);
+          p.x = uCentre.x + mod(spot.x - uCentre.x, box.x) - box.x * 0.5;
+          p.z = uCentre.z + mod(spot.y - uCentre.z, box.y) - box.y * 0.5;
+          vec4 view = viewMatrix * vec4(p, 1.0);
+          gl_Position = projectionMatrix * view;
+          gl_PointSize = uScale * (0.06 + vLife * 0.22) / -view.z;
+        }`,
+      fragmentShader: `
+        varying float vLife;
+        void main() {
+          vec2 d = gl_PointCoord - 0.5;
+          d.y *= 1.7; // squash the ring, since the ground is seen at an angle
+          float r = length(d) * 2.0;
+          float ring = smoothstep(0.55, 0.8, r) * (1.0 - smoothstep(0.8, 1.0, r));
+          gl_FragColor = vec4(0.7, 0.82, 1.0, ring * (1.0 - vLife) * 0.16);
+        }`,
+    });
+    this.points = new THREE.Points(geo, mat);
+    this.points.frustumCulled = false;
+    scene.add(this.points);
+  }
+
+  update(time, centre, pixelsPerUnit) {
+    this.uniforms.uTime.value = time;
+    this.uniforms.uCentre.value.copy(centre);
+    this.uniforms.uScale.value = pixelsPerUnit;
+  }
+}
+
+// Lumen motes: specks of teal light that drift up from the canal, the bank and the street grates.
+export class Motes {
+  constructor(scene, sources) {
+    const pos = [];
+    const seed = [];
+    for (const s of sources) {
+      for (let i = 0; i < s.count; i++) {
+        pos.push(s.x + (Math.random() - 0.5) * s.w, s.y || 0, s.z + (Math.random() - 0.5) * s.d);
+        seed.push(Math.random(), Math.random(), s.height || 2.5);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('seed', new THREE.Float32BufferAttribute(seed, 3));
+    this.uniforms = { uTime: { value: 0 }, uScale: { value: 1 } };
+    const mat = new THREE.ShaderMaterial({
+      uniforms: this.uniforms,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute vec3 seed;
+        uniform float uTime;
+        uniform float uScale;
+        varying float vFade;
+        void main() {
+          float life = fract(uTime * (0.08 + seed.x * 0.1) + seed.y);
+          vec3 p = position;
+          p.y += life * seed.z;
+          p.x += sin(uTime * 0.9 + seed.y * 40.0) * 0.25;
+          p.z += cos(uTime * 0.7 + seed.x * 40.0) * 0.25;
+          vFade = sin(life * 3.14159) * (0.6 + 0.4 * sin(uTime * 6.0 + seed.x * 50.0));
+          vec4 view = viewMatrix * vec4(p, 1.0);
+          gl_Position = projectionMatrix * view;
+          gl_PointSize = uScale * (0.05 + seed.x * 0.07) / -view.z;
+        }`,
+      fragmentShader: `
+        varying float vFade;
+        void main() {
+          float r = length(gl_PointCoord - 0.5) * 2.0;
+          float a = (1.0 - smoothstep(0.0, 1.0, r)) * vFade;
+          gl_FragColor = vec4(0.35, 2.2, 1.9, a);
+        }`,
+    });
+    this.points = new THREE.Points(geo, mat);
+    this.points.frustumCulled = false;
+    scene.add(this.points);
+  }
+
+  update(time, pixelsPerUnit) {
+    this.uniforms.uTime.value = time;
+    this.uniforms.uScale.value = pixelsPerUnit;
+  }
+}
