@@ -2,7 +2,7 @@
 
 An original top-down 3D crime game about a thief who uses magic in a sprawling fantasy city.
 
-**Status:** early build. Steps 1 to 5 of the [plan](docs/PLAN.md) are in: Brassmarket in real-time 3D, all three spells (Blink, Echo, Thread), and one full robbery of the Bank of the Veil, from getting in to getting the haul home.
+**Status:** early build. Steps 1 to 6 of the [plan](docs/PLAN.md) are in: Brassmarket in real-time 3D, all three spells (Blink, Echo, Thread), one full robbery of the Bank of the Veil, and the getaway: rooftops, hiding places, and a city watch that hunts you.
 
 ## The job
 
@@ -17,6 +17,18 @@ Steal the Veil core from the bank's vault and bring it back to the hideout. A ch
 - **Caught** means the haul is lost and the bank is set back as it was. Your spells and charges are not affected.
 
 You can walk up to things to take them, or pull them to you with Thread from across a room.
+
+## The getaway
+
+If the alarm goes off, getting the core home becomes a chase.
+
+- **The hunt:** for the first twelve seconds the watch is told where you are every few seconds, and every guard notices you faster for the rest of the job. Two watchmen come out of the City Watch post.
+- **Checkpoints:** two more watchmen come in from the side streets and hold the crossings between the bank and the hideout: where the street west of the market meets the road south of the shops, and the west end of Coil Lane. A straight run home gets you spotted.
+- **Whistles:** a guard chasing you whistles every couple of seconds, and others nearby come running.
+- **Rooftops:** ladders in the alley behind the bank, on the clock arcade's south side and on the tenement's south side lead up to plank catwalks. The route runs west over the clock arcade and the tenements, then south over the shops, and comes down a fire escape near the hideout. Two gaps can only be crossed with Blink, and Blinking off the end of a catwalk drops you to the street. Guards can't climb: they see you on the roofs only from closer, and they gather at the foot of the nearest ladder.
+- **Rain barrels:** stand still in one while nobody is watching you and you're hidden. A hood icon marks them as you get close.
+- **Home:** you can't finish the job with a guard on your heels. Lose them first.
+
 
 **Play it:** https://21e8-miner.github.io/veyra/
 
@@ -39,6 +51,7 @@ Then open http://localhost:8123 in a browser. three.js loads from a CDN, so the 
 | Blink in the direction you face | Space |
 | Echo: make a sound where the mouse points, to lure guards | Left click, or E |
 | Thread: pull the marked object under the mouse | Right click, or Q |
+| Climb a ladder up or down | F |
 | Run the job again, from the end screen | R |
 
 The three spells share three lumen charges, which refill one every four seconds. Things Thread can pull have a small teal diamond floating over them: the gate lever, the alley vent grate, everything worth taking in the bank, and a barrel beside each market stall (yank one to trip a guard standing next to it).
@@ -52,7 +65,7 @@ The three spells share three lumen charges, which refill one every four seconds.
 | `src/config.js` | Tile size and palette |
 | `src/game.js` | The game state and rules: spells, the bank job, the alarm and the haul, with no drawing |
 | `src/map.js` | The Brassmarket grid, buildings, the bank's rooms, doors, items, cameras and beams, line of sight, pathfinding |
-| `src/player.js` | Movement, sneaking, Blink and its charges |
+| `src/player.js` | Movement, sneaking, Blink, climbing, hiding, and which level you are on |
 | `src/guard.js` | Guards: sight, hearing, detection meter, their states, and the warden's leash |
 | `src/camera.js` | Security cameras: sweep, sight and detection |
 | `src/input.js` | Keyboard and mouse |
@@ -60,6 +73,7 @@ The three spells share three lumen charges, which refill one every four seconds.
 | `src/render/view.js` | Camera, lights, glow and colour passes, building fade |
 | `src/render/city.js` | Builds the 3D district from the map |
 | `src/render/bank.js` | The bank's interior cutaway: rooms, furniture, vault, beams, cameras, loot |
+| `src/render/roofs.js` | Rooftop catwalks, bridges, ladders, the fire escape and rain barrels |
 | `src/render/textures.js` | Paints every surface texture in code |
 | `src/render/actors.js` | The thief and watchman figures and the lantern beam |
 | `src/render/effects.js` | Rain, splashes, lumen motes, and the Blink, Echo and Thread effects |

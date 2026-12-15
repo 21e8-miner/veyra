@@ -9,6 +9,7 @@ import { TILE } from '../config.js';
 import { BANK } from '../map.js';
 import { makeTextures } from './textures.js';
 import { buildCity } from './city.js';
+import { buildRoofs } from './roofs.js';
 import { PlayerFigure, GuardFigure } from './actors.js';
 import { Rain, BlinkEffect, Splashes, Motes, EchoEffect, ThreadEffect } from './effects.js';
 
@@ -73,6 +74,7 @@ export class View {
 
     const tex = makeTextures();
     this.city = buildCity(scene, game.map, tex, fx);
+    this.roofs = buildRoofs(scene, game.map, tex, fx, this.city.materials, this.city.lamps);
     this.lampLights = [];
     for (let i = 0; i < LAMP_LIGHTS; i++) {
       const l = new THREE.PointLight(0xffb060, 0, 11, 2);
@@ -208,8 +210,9 @@ export class View {
     const ease = 1 - Math.exp(-dt * 5);
     this.target.x += (wantX - this.target.x) * ease;
     this.target.z += (wantZ - this.target.z) * ease;
+    this.target.y += (game.player.z - this.target.y) * ease; // rise with the player onto the roofs
     this.camera.position.copy(this.target).add(CAMERA_OFFSET);
-    this.camera.lookAt(this.target.x, 0.6, this.target.z - 0.8);
+    this.camera.lookAt(this.target.x, this.target.y + 0.6, this.target.z - 0.8);
 
     // Keep the moon's shadow area centred on the view, in whole steps so shadows do not shimmer.
     const mx = Math.round(this.target.x);
@@ -225,6 +228,7 @@ export class View {
       f.update(dt, g, time);
     });
     this.city.bank.update(dt, time, game);
+    this.roofs.update(dt, time, game);
     this.updateSpells(dt, time);
     this.blink.update(dt);
     this.rain.update(time, this.target);
@@ -312,6 +316,7 @@ export class View {
     const lamps = this.city.lamps.filter((p) => !!p.inside === this.inside);
     const t = this.target;
     for (const p of lamps) p.dist = Math.hypot(p.x - t.x, p.z - (t.z - 1));
+    // (t.y is the player's height; lamps are picked by distance across the map, not height.)
     const sorted = [...lamps].sort((a, b) => a.dist - b.dist);
     const cutoff = Math.min(LAMP_REACH, sorted[LAMP_LIGHTS] ? sorted[LAMP_LIGHTS].dist : LAMP_REACH);
     this.lampLights.forEach((light, i) => {
@@ -335,7 +340,7 @@ export class View {
   // If a building stands between the camera and the player, fade it so the player stays visible.
   fadeBuildings(dt, px, pz) {
     const o = this.ray.o.copy(this.camera.position);
-    const d = this.ray.d.set(px, 0.9, pz).sub(o);
+    const d = this.ray.d.set(px, this.game.player.z + 0.9, pz).sub(o);
     for (const b of this.city.buildings) {
       const hit = rayHitsBox(o, d, b.box);
       // Inside the bank, its shell disappears entirely so you can see the rooms.

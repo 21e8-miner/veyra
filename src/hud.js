@@ -22,6 +22,7 @@ export class Hud {
     this.message = $('message');
     this.flash = $('flash');
     this.tasks = $('tasks');
+    this.prompt = $('prompt');
     this.done = $('done');
     this.last = {};
     this.timer = null;
@@ -51,7 +52,9 @@ export class Hud {
     this.set(this.objective, 'objective', g.objective);
     let state = URGENCY.find((s) => g.guards.some((guard) => guard.state === s));
     if (g.job.alarm) state = 'alarm';
-    this.set(this.watch, 'watch', state === 'alarm' ? 'Alarm raised' : WATCH_LABELS[state]);
+    this.set(this.watch, 'watch', state === 'alarm' ? (g.hunted ? 'Alarm: they know where you are' : 'Alarm raised') : WATCH_LABELS[state]);
+    this.set(this.prompt, 'prompt', g.prompt);
+    this.prompt.classList.toggle('on', !!g.prompt);
     if (this.last.state !== state) {
       this.last.state = state;
       this.watch.dataset.state = state;

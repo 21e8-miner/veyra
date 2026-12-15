@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MAP_W, MAP_H, T, PLACES } from '../map.js';
+import { MAP_W, MAP_H, T, PLACES, roofRise } from '../map.js';
 import { rng } from './textures.js';
 import { buildVendor } from './actors.js';
 import { buildBank } from './bank.js';
@@ -386,7 +386,7 @@ export function buildCity(scene, map, tex, fx) {
       }
       top = H + 1;
     } else {
-      const rise = Math.min(2.6, Math.max(1, Math.min(b.w, b.h) * 0.28));
+      const rise = roofRise(b);
       const roof = shadowed(new THREE.Mesh(hipRoof(b.w, b.h, rise, 0.35, 2.5), mats.roof));
       roof.position.y = H;
       group.add(roof);
@@ -805,6 +805,7 @@ export function buildCity(scene, map, tex, fx) {
     lamps,
     buildings,
     bank,
+    materials: { stoneMat, woodMat, ironMat, brassMat },
     grateSpots,
     gate,
     lever,

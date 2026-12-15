@@ -33,6 +33,12 @@
     #done h1 { margin: 0 0 6px; font-size: 40px; letter-spacing: 0.18em; font-weight: normal; font-variant: small-caps; }
     #done p { margin: 10px 0; font-size: 18px; color: #d8dde6; }
     #done small { display: block; margin-top: 18px; font-size: 13px; letter-spacing: 0.2em; text-transform: uppercase; color: #8a96a8; }
+    #prompt {
+      bottom: 74px; left: 50%; transform: translateX(-50%); font-size: 17px; letter-spacing: 0.05em; color: #d8dde6;
+      padding: 7px 18px; background: rgba(7, 11, 20, 0.7); border: 1px solid rgba(217, 164, 65, 0.5); border-radius: 3px;
+      opacity: 0; transition: opacity 0.25s;
+    }
+    #prompt.on { opacity: 1; }
     #objective::before { content: "◆"; color: #d9a441; margin-right: 8px; font-size: 11px; vertical-align: 2px; }
     #top-right { top: 30px; right: 32px; text-align: right; }
     #top-right small { display: block; font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase; color: #8a96a8; }
@@ -77,8 +83,9 @@
     <div id="top-left"><div id="region"></div><div id="objective"></div><ul id="tasks"></ul></div>
     <div id="top-right"><small>City watch</small><div id="watch"></div></div>
     <div id="bottom-left"><small>Lumen</small><div id="charges"></div></div>
-    <div id="help"><b>WASD</b>move <b>Shift</b>sneak <b>Space</b>Blink <b>Click</b>Echo <b>Right-click</b>Thread</div>
+    <div id="help"><b>WASD</b>move <b>Shift</b>sneak <b>Space</b>Blink <b>Click</b>Echo <b>Right-click</b>Thread <b>F</b>climb</div>
     <div id="message"></div>
+    <div id="prompt"></div>
     <div id="done"><div><h1>The Veil Job</h1><p id="done-haul"></p><p id="done-style"></p><small>Press R to run it again</small></div></div>
   </div>
   <script type="module" src="src/main.js"></script>

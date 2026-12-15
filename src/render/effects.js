@@ -81,7 +81,8 @@ export class BlinkEffect {
         color: new THREE.Color(0.3, 2.4, 2.1), transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending,
       });
       const m = new THREE.Mesh(this.ghostGeo, mat);
-      m.position.set((from.x + (to.x - from.x) * f) * S, 0.8, (from.y + (to.y - from.y) * f) * S);
+      const z = (from.z || 0) + ((to.z || 0) - (from.z || 0)) * f + Math.sin(f * Math.PI) * 0.6; // arcs over gaps
+      m.position.set((from.x + (to.x - from.x) * f) * S, 0.8 + z, (from.y + (to.y - from.y) * f) * S);
       this.scene.add(m);
       this.live.push({ mesh: m, mat, life: 0.25 + f * 0.3, age: 0, ghost: true });
     }
@@ -89,12 +90,12 @@ export class BlinkEffect {
       color: new THREE.Color(0.5, 2.6, 2.3), transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending,
     });
     const ring = new THREE.Mesh(this.ringGeo, ringMat);
-    ring.position.set(to.x * S, 0.05, to.y * S);
+    ring.position.set(to.x * S, 0.05 + (to.z || 0), to.y * S);
     this.scene.add(ring);
     this.live.push({ mesh: ring, mat: ringMat, life: 0.45, age: 0, ghost: false });
 
-    this.flashes[0].position.set(from.x * S, 1, from.y * S);
-    this.flashes[1].position.set(to.x * S, 1, to.y * S);
+    this.flashes[0].position.set(from.x * S, 1 + (from.z || 0), from.y * S);
+    this.flashes[1].position.set(to.x * S, 1 + (to.z || 0), to.y * S);
     this.flash = 1;
   }
 

@@ -12,6 +12,9 @@ const TRIP_RADIUS = 2.2 * TILE;
 const REACH = 1.5 * TILE; // how close you must be to pick something up
 const DOOR_REACH = 1.25 * TILE;
 const CONSOLE_REACH = 1.6 * TILE;
+const HUNT_FOR = 12; // seconds after the alarm during which the watch knows roughly where you are
+const HUNT_EVERY = 2.5;
+const WHISTLE_RANGE = 14 * TILE; // a chasing guard's whistle brings others this close
 const NAMES = { key: 'the security key', ledger: 'the ledger with the vault code', core: 'the Veil core', purse: 'a purse of crowns' };
 
 // The whole game state and its rules. It knows nothing about how it is drawn:
@@ -34,6 +37,10 @@ export class Game {
       new Guard(m, PLACES.marketPatrol),
       new Guard(m, [PLACES.sentryPost], { post: { facing: PLACES.sentryPost.facing } }),
       this.warden,
+      // Two watchmen wait inside the City Watch post until the alarm calls them out.
+      new Guard(m, [PLACES.watchDoor], { post: { facing: Math.PI / 2 }, reserve: true }),
+      new Guard(m, [{ x: PLACES.watchDoor.x - 2, y: PLACES.watchDoor.y }], { post: { facing: Math.PI / 2 }, reserve: true }),
+      ...PLACES.checkpoints.map((cp) => new Guard(m, [cp.post], { post: { facing: cp.facing }, reserve: true, spawn: cp.spawn, halfCone: 0.8, range: 8 * TILE })),
     ];
     for (const g of this.guards) g.onCatch = () => this.caught();
     this.cameras = m.cameras.map((spec) => new Camera(m, spec));
@@ -60,7 +67,9 @@ export class Game {
 
   update(dt, input) {
     if (this.job.done) return;
+    this.clock = (this.clock || 0) + dt;
     if (input.aim) this.aim = input.aim;
+    if (input.climb) this.player.startClimb();
     this.player.update(dt, input);
     if (input.echo) this.castEcho();
     if (input.thread) this.castThread();
@@ -79,9 +88,18 @@ export class Game {
       if (this.wasCaught) return;
     }
     if (this.warden.state === 'pursue') this.raiseAlarm('The warden saw you.');
+    this.whistle(dt);
+    this.hunt();
+    p.updateHiding(this.guards.some((g) => g.seesPlayer));
     this.region = this.map.regionAt(tx, ty);
 
-    if (this.job.core && Math.hypot(p.x - this.goal.x, p.y - this.goal.y) < 1.2 * TILE) this.finish();
+    if (this.job.core && Math.hypot(p.x - this.goal.x, p.y - this.goal.y) < 1.2 * TILE) {
+      // You cannot lead the watch to your own door.
+      if (this.guards.some((g) => g.active && g.state === 'pursue')) {
+        if (!this.nagged.home) this.say("You can't lead the watch home. Lose them first.");
+        this.nagged.home = true;
+      } else this.finish();
+    } else this.nagged.home = false;
   }
 
   // Things that happen by walking up to them: picking up items, unlocking doors, the console.
@@ -128,13 +146,46 @@ export class Game {
     this.say(`${viaThread ? 'Threaded' : 'Took'} ${NAMES[item.kind]}.${extra}`);
   }
 
+  // A guard who is chasing you and can see you blows a whistle: others nearby come running
+  // to where you are. Once every couple of seconds, so a chase builds rather than snowballs.
+  whistle(dt) {
+    this.whistleWait = Math.max(0, (this.whistleWait || 0) - dt);
+    if (this.whistleWait > 0) return;
+    const p = this.player;
+    const caller = this.guards.find((g) => g.active && g.state === 'pursue' && g.seesPlayer);
+    if (!caller) return;
+    this.whistleWait = 2;
+    for (const g of this.guards) {
+      if (g !== caller && Math.hypot(g.x - caller.x, g.y - caller.y) < WHISTLE_RANGE) g.respond(p.x, p.y, p.level);
+    }
+    if (this.onWhistle) this.onWhistle(caller);
+  }
+
+  // Just after the alarm, bystanders and bells give you away: every few seconds the street
+  // watch is sent to where you are. Hiding in a barrel or getting onto the roofs breaks it.
+  get hunted() {
+    return this.job.alarm && this.clock < this.job.huntUntil;
+  }
+
+  hunt() {
+    if (!this.hunted || this.clock < this.job.nextHunt) return;
+    this.job.nextHunt = this.clock + HUNT_EVERY;
+    const p = this.player;
+    if (p.hidden) return;
+    for (const g of this.guards) if (g !== this.warden && !g.spawn) g.respond(p.x, p.y, p.level); // checkpoints hold their posts
+  }
+
   raiseAlarm(cause) {
     if (this.job.alarm) return;
     this.job.alarm = true;
     this.job.alarmCause = cause;
+    this.job.huntUntil = (this.clock || 0) + HUNT_FOR;
+    this.job.nextHunt = (this.clock || 0) + 1.5; // give them a moment to hear the bells
+    for (const g of this.guards) g.alerted = true;
     this.warden.alert(this.player);
     const door = { x: centre(PLACES.bankDoor.x), y: centre(PLACES.bankDoor.y) };
-    for (const g of this.guards) if (g !== this.warden) g.respond(door.x, door.y);
+    for (const g of this.guards) if (g.reserve) g.callOut();
+    for (const g of this.guards) if (g !== this.warden && !g.spawn) g.respond(door.x, door.y);
     this.say(`${cause} The alarm is ringing.`);
     if (this.onAlarm) this.onAlarm();
   }
@@ -148,9 +199,23 @@ export class Game {
   get objective() {
     const j = this.job;
     if (j.done) return 'The job is done.';
+    if (j.core && j.alarm) return 'The watch is out and holding the crossings. Lose them over the rooftops or in a rain barrel, and get the core home.';
     if (j.core) return 'Get the Veil core back to the hideout.';
     if (j.alarm) return 'The alarm is up. Grab the core or get out.';
     return 'Rob the Bank of the Veil. Its vault holds the Veil core.';
+  }
+
+  // A short hint about what you can do right here, for the interface. Empty when there is none.
+  get prompt() {
+    const p = this.player;
+    if (p.climb) return '';
+    if (p.hidden) return 'Hidden. Move to leave the barrel.';
+    const ladder = p.ladderInReach();
+    if (ladder) return p.level === 'roof' ? (ladder.fireEscape ? 'F  climb down the fire escape' : 'F  climb down') : ladder.fireEscape ? 'F  climb the fire escape' : 'F  climb';
+    if (p.level === 'ground' && this.map.hideSpotAt(Math.floor(p.x / TILE), Math.floor(p.y / TILE))) {
+      return this.guards.some((g) => g.seesPlayer) ? 'Someone is watching. You cannot hide yet.' : 'Stand still to hide in the barrel.';
+    }
+    return '';
   }
 
   // The checklist the interface shows under the objective.
@@ -172,7 +237,8 @@ export class Game {
     if (p.charges <= 0) return { ok: false, reason: 'No lumen' };
     if (Math.hypot(a.x - p.x, a.y - p.y) > ECHO_RANGE) return { ok: false, reason: 'Too far' };
     if (this.map.blocksSightPx(a.x, a.y)) return { ok: false, reason: 'Out of sight' };
-    if (!this.map.lineOfSight(p.x, p.y, a.x, a.y, true)) return { ok: false, reason: 'Out of sight' };
+    // From the rooftops you can see down over the walls.
+    if (p.level !== 'roof' && !this.map.lineOfSight(p.x, p.y, a.x, a.y, true)) return { ok: false, reason: 'Out of sight' };
     return { ok: true };
   }
 
@@ -201,7 +267,7 @@ export class Game {
     const t = best.target;
     if (p.charges <= 0) return { ok: false, target: t, reason: 'No lumen' };
     if (Math.hypot(t.x - p.x, t.y - p.y) > THREAD_RANGE) return { ok: false, target: t, reason: 'Too far' };
-    if (!this.map.lineOfSight(p.x, p.y, t.x, t.y, true)) return { ok: false, target: t, reason: 'Out of sight' };
+    if (p.level !== 'roof' && !this.map.lineOfSight(p.x, p.y, t.x, t.y, true)) return { ok: false, target: t, reason: 'Out of sight' };
     return { ok: true, target: t };
   }
 

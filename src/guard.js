@@ -31,6 +31,11 @@ const centre = (t) => t * TILE + TILE / 2;
 //   halfCone  half the width of their sight, in radians
 //   fill      how fast they notice you, relative to a watchman
 //   leash     a tile rectangle { x0, y0, x1, y1 } they will not chase or wander outside
+//   reserve   true for a guard who stays off the streets until the alarm calls them out
+//   spawn     where a reserve guard comes in from, before walking to their post
+//
+// Guards cannot climb. Someone on the rooftops is seen only from closer, over the eaves,
+// and a chasing guard runs to the foot of the nearest ladder instead.
 export class Guard {
   constructor(map, waypoints, opts = {}) {
     this.map = map;
@@ -41,11 +46,15 @@ export class Guard {
     this.halfCone = opts.halfCone || HALF_CONE;
     this.fill = opts.fill || 1;
     this.leash = opts.leash || null;
+    this.reserve = !!opts.reserve;
+    this.spawn = opts.spawn || null; // where a reserve guard appears before walking to their post
     this.onCatch = null; // set by the game
     this.reset();
   }
 
   reset() {
+    this.active = !this.reserve;
+    this.alerted = false; // set while the alarm rings: notices you faster
     this.x = centre(this.waypoints[0].x);
     this.y = centre(this.waypoints[0].y);
     this.wp = this.waypoints.length > 1 ? 1 : 0;
@@ -76,8 +85,10 @@ export class Guard {
     this.timer = 0;
   }
 
-  pathTo(px, py) {
-    this.path = this.map.findPath(toTile(this.x), toTile(this.y), toTile(px), toTile(py)) || [];
+  // Head for a target, which may be up on the roofs: then it is the nearest ladder's foot.
+  pathTo(px, py, level = 'ground') {
+    const g = this.map.groundGoal({ x: px, y: py, level });
+    this.path = this.map.findPath(toTile(this.x), toTile(this.y), toTile(g.x), toTile(g.y)) || [];
   }
 
   pathToWaypoint() {
@@ -109,12 +120,15 @@ export class Guard {
     const dx = player.x - this.x;
     const dy = player.y - this.y;
     this.dist = Math.hypot(dx, dy);
-    if (this.dist > this.range) return false;
-    if (this.dist > 12) {
+    if (player.hidden) return false;
+    const onRoof = player.level === 'roof' || player.z > 1;
+    // Up on the roofs you are over the walls, so nothing blocks the view, but you are seen only from closer.
+    if (this.dist > (onRoof ? this.range * 0.75 : this.range)) return false;
+    if (this.dist > 12 || onRoof) {
       const off = Math.abs(wrap(Math.atan2(dy, dx) - this.facing));
       if (off > this.halfCone) return false;
     }
-    return this.map.lineOfSight(this.x, this.y, player.x, player.y);
+    return onRoof || this.map.lineOfSight(this.x, this.y, player.x, player.y);
   }
 
   // An Echo went off at (x, y). A calm guard in earshot walks over to look.
@@ -130,24 +144,24 @@ export class Guard {
       return 'wary';
     }
     this.waryUntil = this.clock + WARY_FOR;
-    this.lastKnown = { x, y };
+    this.lastKnown = { x, y, level: 'ground' };
     this.setState('investigate');
     this.repath = 0;
     return 'lured';
   }
 
   // An alarm sent this guard to look at (x, y). Unlike an Echo, they always go.
-  respond(x, y) {
-    if (this.state === 'pursue' || this.state === 'stunned' || !this.inLeash(x, y)) return;
-    this.lastKnown = { x, y };
+  respond(x, y, level = 'ground') {
+    if (!this.active || this.state === 'pursue' || this.state === 'stunned' || !this.inLeash(x, y)) return;
+    this.lastKnown = { x, y, level };
     this.setState('investigate');
     this.repath = 0;
   }
 
   // An alarm told this guard exactly where the player is: give chase.
   alert(player) {
-    if (this.state === 'stunned' || !this.inLeash(player.x, player.y)) return;
-    this.lastKnown = { x: player.x, y: player.y };
+    if (!this.active || this.state === 'stunned' || !this.inLeash(player.x, player.y)) return;
+    this.lastKnown = { x: player.x, y: player.y, level: player.level };
     this.meter = 1;
     this.unseen = 0;
     this.setState('pursue');
@@ -161,7 +175,23 @@ export class Guard {
     this.meter = 0;
   }
 
+  // Called by the alarm: a reserve guard steps out of the watch post.
+  callOut() {
+    if (this.active) return;
+    this.reset();
+    this.active = true;
+    this.alerted = true;
+    if (this.spawn) {
+      this.x = centre(this.spawn.x);
+      this.y = centre(this.spawn.y);
+    }
+  }
+
   update(dt, player) {
+    if (!this.active) {
+      this.seesPlayer = false;
+      return;
+    }
     this.clock += dt;
     if (this.state === 'stunned') {
       this.timer += dt;
@@ -173,12 +203,13 @@ export class Guard {
       return;
     }
     const seen = this.canSee(player);
+    this.seesPlayer = seen;
     if (seen) {
       // Fills faster when the player is close or moving fast, slower when sneaking.
       const nearness = 1.6 - this.dist / this.range;
       const motion = player.sneaking ? 0.5 : player.moving ? 1.2 : 0.8;
-      this.meter = Math.min(1, this.meter + nearness * motion * 0.6 * this.fill * dt);
-      if (this.inLeash(player.x, player.y)) this.lastKnown = { x: player.x, y: player.y };
+      this.meter = Math.min(1, this.meter + nearness * motion * 0.6 * this.fill * (this.alerted ? 1.6 : 1) * dt);
+      if (this.inLeash(player.x, player.y)) this.lastKnown = { x: player.x, y: player.y, level: player.level };
       this.unseen = 0;
     } else {
       this.unseen += dt;
@@ -207,7 +238,7 @@ export class Guard {
       case 'investigate':
         this.repath -= dt;
         if (this.repath <= 0) {
-          this.pathTo(this.lastKnown.x, this.lastKnown.y);
+          this.pathTo(this.lastKnown.x, this.lastKnown.y, this.lastKnown.level);
           this.repath = 0.5;
         }
         if (this.follow(SPEED.investigate, dt)) this.startSearch();
@@ -232,11 +263,12 @@ export class Guard {
         this.repath -= dt;
         if (this.repath <= 0) {
           const goal = seen ? player : this.lastKnown;
-          this.pathTo(goal.x, goal.y);
+          this.pathTo(goal.x, goal.y, goal.level);
           this.repath = 0.25;
         }
         let arrived = false;
-        if (seen && this.dist < TILE * 1.5) {
+        const reachable = player.level === 'ground' && player.z < 1;
+        if (seen && reachable && this.dist < TILE * 1.5) {
           // Close enough to step straight at the player.
           const step = SPEED.pursue * dt;
           const nx = this.x + ((player.x - this.x) / this.dist) * step;
@@ -249,7 +281,7 @@ export class Guard {
           arrived = this.follow(SPEED.pursue, dt);
         }
         if (seen) this.want = Math.atan2(player.y - this.y, player.x - this.x);
-        if (seen && this.dist < CATCH_DIST) {
+        if (seen && reachable && this.dist < CATCH_DIST) {
           if (this.onCatch) this.onCatch();
           return;
         }

@@ -160,6 +160,15 @@ Warning before detection: a meter above the guard fills while you are in their s
 
 Ways out of a chase: break line of sight for a few seconds, enter a hiding place unseen, blend into a crowd while walking, or reach the rooftops ahead of pursuers.
 
+## The getaway (as built, step 6)
+
+- **Alarm:** the warden chases inside the bank. Two watchmen leave the City Watch post, and two more come in from the side streets to hold crossings on the way to the hideout.
+- **Hunt:** for 12 seconds the street watch is sent to your position every 2.5 seconds. Guards notice you 1.6 times faster for the rest of the job.
+- **Whistle:** a guard chasing you and seeing you calls others within 14 tiles to your position, at most every 2 seconds.
+- **Rooftops:** a second layer of catwalks joined to the street by four ladders. Guards can't climb; they see you up there from 75% of their usual range, over walls, and run to the ladder nearest you.
+- **Hiding:** twelve rain barrels. Hidden after 0.35 seconds standing still in one, only if no guard can see you at that moment.
+- **Finishing:** reaching the hideout with the core ends the job only if no guard is chasing you.
+
 ## Heat
 
 Tracked per district, from 0 to 100, shown as three levels.

@@ -8,6 +8,10 @@ export const MAP_H = 51;
 // DESK: furniture you cannot walk through but can see over.
 export const T = { GROUND: 0, WALL: 1, WATER: 2, BRIDGE: 3, CRATE: 4, TRACK: 5, GATE: 6, DOOR: 7, VENT: 8, DESK: 9 };
 
+// How high a building's hipped roof rises above its walls. The renderer uses the same rule,
+// so the rooftop catwalks sit on the ridges.
+export const roofRise = (b) => Math.min(2.6, Math.max(1, Math.min(b.w, b.h) * 0.28));
+
 // The Bank of the Veil's footprint, in tiles (x1 and y1 are one past the edge).
 export const BANK = { x0: 64, y0: 1, x1: 85, y1: 14 };
 
@@ -15,6 +19,13 @@ export const BANK = { x0: 64, y0: 1, x1: 85, y1: 14 };
 export const PLACES = {
   playerStart: { x: 15, y: 42 },
   sentryPost: { x: 87, y: 15, facing: Math.PI }, // faces west along Ledger Street
+  watchDoor: { x: 71, y: 32 }, // the City Watch post, where reinforcements come from
+  // When the alarm rings, watchmen come in from the side streets and hold these crossings
+  // between the bank and the hideout. The rooftop route comes down behind the first.
+  checkpoints: [
+    { post: { x: 26, y: 33 }, facing: -1.3, spawn: { x: 26, y: 49 } }, // watches up the street to the north, and the market
+    { post: { x: 4, y: 25 }, facing: 0, spawn: { x: 1, y: 36 } },
+  ],
   bankDoor: { x: 74, y: 14 },
   serviceDoor: { x: 84, y: 7 },
   // The warden walks the back corridor and the public hall.
@@ -126,6 +137,7 @@ export class CityMap {
     });
 
     this.buildBank();
+    this.buildRooftops();
   }
 
   // ---- The Bank of the Veil, inside ----
@@ -215,6 +227,90 @@ export class CityMap {
     this.grid[this.vent.y * this.w + this.vent.x] = open ? T.VENT : T.WALL;
     const target = this.threadTargets.find((t) => t.id === 'vent');
     if (target) target.active = !open;
+  }
+
+  // ---- Rooftops ----
+  //
+  // A second layer above the streets: plank catwalks along the ridges, plank bridges between
+  // buildings, and two gaps you can only cross with Blink. Ladders join it to the street.
+  // Guards cannot climb; they gather at the foot of the nearest ladder instead.
+  //
+  //   alley ladder (60,7) ─ arcade catwalk ─ [Blink gap x43-45] ─ clock arcade ─ plank ─ tenement
+  //   tenement ─ [Blink gap over the street, y15-17] ─ shop roof ─ plank over Coil Lane ─ shop roof
+  //   ─ fire escape down at (20,32), five tiles from the hideout
+  buildRooftops() {
+    this.roof = new Float32Array(this.w * this.h); // catwalk height per tile; 0 = no catwalk
+    const height = (kind) => {
+      const b = this.buildings.find((x) => x.kind === kind);
+      return b.height + roofRise(b) + 0.12;
+    };
+    const walk = (kind, rects) => {
+      const h = height(kind);
+      for (const [x, y, w, d] of rects) {
+        for (let ty = y; ty < y + d; ty++) for (let tx = x; tx < x + w; tx++) this.roof[ty * this.w + tx] = h;
+      }
+    };
+    // A plank bridge whose height runs evenly from one roof to the other.
+    const bridge = (tiles, from, to) => {
+      const a = height(from);
+      const b = height(to);
+      tiles.forEach(([tx, ty], i) => {
+        this.roof[ty * this.w + tx] = a + ((b - a) * (i + 1)) / (tiles.length + 1);
+      });
+    };
+    walk('arcade', [[46, 6, 14, 2], [52, 8, 1, 4]]); // x46 sticks out over the gap as a ledge
+    walk('arcadeTower', [[30, 6, 13, 2]]);
+    bridge([[29, 7], [28, 7], [27, 7], [26, 7]], 'arcadeTower', 'tenementB');
+    walk('tenementB', [[15, 7, 11, 1], [20, 8, 2, 7], [16, 13, 4, 1]]); // row 14 at x20-21 is a ledge over the street
+    walk('shopA', [[20, 18, 2, 6]]);
+    bridge([[20, 24], [20, 25]], 'shopA', 'shopB');
+    bridge([[21, 24], [21, 25]], 'shopA', 'shopB');
+    walk('shopB', [[20, 26, 2, 6]]);
+    this.bridges = [[26, 7], [27, 7], [28, 7], [29, 7], [20, 24], [20, 25], [21, 24], [21, 25]];
+
+    this.ladders = [
+      { id: 'alley', ground: { x: 60, y: 7 }, top: { x: 59, y: 7 } },
+      { id: 'arcade', ground: { x: 52, y: 12 }, top: { x: 52, y: 11 } },
+      { id: 'tenement', ground: { x: 17, y: 14 }, top: { x: 17, y: 13 } },
+      { id: 'fireEscape', ground: { x: 20, y: 32 }, top: { x: 20, y: 31 }, fireEscape: true },
+    ];
+
+    // Rain barrels big enough to crouch in. Stand still in one while no one is watching to hide.
+    this.hideSpots = [
+      [60, 2], [44, 12], [36, 16], [56, 16], [8, 15], [11, 24], [24, 25], [8, 33], [27, 33], [41, 36], [62, 33], [33, 12],
+    ].filter(([x, y]) => this.tile(x, y) === T.GROUND).map(([x, y]) => ({ x, y }));
+  }
+
+  roofAt(tx, ty) {
+    if (tx < 0 || ty < 0 || tx >= this.w || ty >= this.h) return 0;
+    return this.roof[ty * this.w + tx];
+  }
+
+  roofAtPx(x, y) {
+    return this.roofAt(Math.floor(x / TILE), Math.floor(y / TILE));
+  }
+
+  // Like boxFree, but for the rooftop catwalks.
+  roofFree(x, y, hw, hh) {
+    return this.roofAtPx(x - hw, y - hh) > 0 && this.roofAtPx(x + hw, y - hh) > 0 &&
+      this.roofAtPx(x - hw, y + hh) > 0 && this.roofAtPx(x + hw, y + hh) > 0;
+  }
+
+  hideSpotAt(tx, ty) {
+    return this.hideSpots.find((s) => s.x === tx && s.y === ty) || null;
+  }
+
+  // Where a guard on the street should head to reach `target`. Someone on the roofs is
+  // out of reach, so guards make for the foot of the ladder nearest them.
+  groundGoal(target) {
+    if (target.level !== 'roof') return target;
+    let best = null;
+    for (const l of this.ladders) {
+      const g = { x: (l.ground.x + 0.5) * TILE, y: (l.ground.y + 0.5) * TILE };
+      const d = Math.hypot(g.x - target.x, g.y - target.y);
+      if (!best || d < best.d) best = { ...g, d, level: 'ground' };
+    }
+    return best;
   }
 
   inBank(tx, ty) {

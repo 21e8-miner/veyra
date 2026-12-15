@@ -101,8 +101,17 @@ export class PlayerFigure {
 
   update(dt, player, time) {
     const g = this.group;
-    g.position.set(player.x * S, 0, player.y * S);
-    this.angle = turnToward(this.angle, Math.atan2(player.face.x, player.face.y), dt * 14);
+    // Height: exact while climbing, eased otherwise so steps between roofs look like hops.
+    // Hidden in a barrel, the figure sinks until only the top of the hood shows.
+    this.h = player.climb ? player.z : (this.h ?? 0) + (player.z - (this.h ?? 0)) * Math.min(1, dt * 14);
+    this.sink = (this.sink ?? 0) + ((player.hidden ? -1.4 : 0) - (this.sink ?? 0)) * Math.min(1, dt * 10);
+    g.position.set(player.x * S, this.h + this.sink, player.y * S);
+    let facing = Math.atan2(player.face.x, player.face.y);
+    if (player.climb) {
+      const l = player.climb.ladder; // face the wall while on a ladder
+      facing = Math.atan2(l.top.x - l.ground.x, l.top.y - l.ground.y);
+    }
+    this.angle = turnToward(this.angle, facing, dt * 14);
     g.rotation.y = this.angle;
 
     this.run += ((player.moving ? 1 : 0) - this.run) * Math.min(1, dt * 12);
@@ -114,6 +123,14 @@ export class PlayerFigure {
     this.arms[0].rotation.x = -swing * 0.9;
     this.arms[1].rotation.x = -0.85 + swing * 0.2; // the casting hand stays raised
     this.arms[1].rotation.z = 0.25;
+    if (player.climb) {
+      // Hand over hand up the rungs.
+      const k = Math.sin(time * 14);
+      this.arms[0].rotation.x = -2.4 + k * 0.4;
+      this.arms[1].rotation.x = -2.4 - k * 0.4;
+      this.legs[0].rotation.x = -0.6 + k * 0.5;
+      this.legs[1].rotation.x = -0.6 - k * 0.5;
+    }
 
     const crouch = player.sneaking ? 0.86 : 1;
     this.body.scale.y += (crouch - this.body.scale.y) * Math.min(1, dt * 12);
@@ -214,6 +231,16 @@ export class GuardFigure {
 
   update(dt, guard, time) {
     const g = this.group;
+    // A reserve guard still inside the watch post is not drawn and casts no light.
+    const on = guard.active;
+    g.visible = on;
+    this.cone.visible = on;
+    if (!on) {
+      this.icon.visible = false;
+      this.beam.intensity = 0;
+      this.last = null;
+      return;
+    }
     const x = guard.x * S;
     const z = guard.y * S;
     const moved = this.last ? Math.hypot(x - this.last.x, z - this.last.z) : 0;
