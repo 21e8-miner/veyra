@@ -4,7 +4,9 @@ An original top-down pixel-art crime game about a thief who uses magic in a spra
 
 **Status:** early grey-box build in Phaser 3. Steps 1 to 3 of the [plan](docs/PLAN.md) are in: walking around a blocked-out Brassmarket, Blink, and one patrolling watchman. Placeholder art only.
 
-## Run it
+**Play it:** https://21e8-miner.github.io/veyra/
+
+## Run it locally
 
 The game is plain files with no build step. It needs a local web server because browsers block module scripts opened straight from disk.
 
