@@ -2,7 +2,37 @@
 
 An original top-down pixel-art crime game about a thief who uses magic in a sprawling fantasy city.
 
-**Status:** design stage. No engine chosen yet, so there is no game code in this repo.
+**Status:** early grey-box build in Phaser 3. Steps 1 to 3 of the [plan](docs/PLAN.md) are in: walking around a blocked-out Brassmarket, Blink, and one patrolling watchman. Placeholder art only.
+
+## Run it
+
+The game is plain files with no build step. It needs a local web server because browsers block module scripts opened straight from disk.
+
+```bash
+python3 -m http.server 8123
+```
+
+Then open http://localhost:8123 in a browser. Phaser loads from a CDN, so the first load needs an internet connection.
+
+## Controls
+
+| Action | Keys |
+|---|---|
+| Move | WASD or arrow keys |
+| Sneak (slower, harder to notice) | hold Shift |
+| Blink in the direction you face | Space |
+
+## Where the code lives
+
+| File | What it holds |
+|---|---|
+| `index.html` | The page, and the Phaser script tag |
+| `src/main.js` | Game setup and whole-number pixel scaling |
+| `src/config.js` | View size, tile size, palette |
+| `src/map.js` | The Brassmarket grid, named places, line of sight, pathfinding |
+| `src/player.js` | Movement, sneaking, Blink and its charges |
+| `src/guard.js` | The watchman: sight cone, detection meter, five states |
+| `src/scenes/CityScene.js` | Draws the district, runs the loop, shows the interface |
 
 ## Pitch
 
@@ -47,6 +77,6 @@ Saved for later: the other three districts, vehicles and trams, the four-person 
 - [docs/ART.md](docs/ART.md): camera, sprite sizes, palette, tile and object lists
 - [docs/PLAN.md](docs/PLAN.md): step-by-step plan for the first playable version
 
-## Open question
+## Engine
 
-Which engine? See the options in [docs/PLAN.md](docs/PLAN.md). Nothing engine-specific gets written until that is settled.
+Phaser 3 in the browser, chosen so the game can be shared by link.
