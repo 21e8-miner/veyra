@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { TILE } from '../config.js';
-import { CONE_RAYS, SIGHT } from '../guard.js';
+import { CONE_RAYS } from '../guard.js';
 
 // The people in the city. Each figure is built from simple shapes and animated in code.
 // Positions come from the game in map pixels and are divided by TILE here.
@@ -131,28 +131,43 @@ export class PlayerFigure {
 
 export class GuardFigure {
   // `overlay` is where see-through helpers go, so the ambient shadow pass can skip them.
-  constructor(scene, icons, overlay) {
-    const p = buildPerson({ coat: 0x7d3d36, trousers: 0x14181f, skin: 0xcfa283, width: 1.14 });
+  // `guard` is the rules object; its kind picks the look: a watchman or a bank warden.
+  constructor(scene, icons, overlay, guard) {
+    const warden = guard.kind === 'warden';
+    const coat = warden ? 0x2e3d52 : 0x7d3d36;
+    const p = buildPerson({ coat, trousers: 0x14181f, skin: warden ? 0xb88a6a : 0xcfa283, width: warden ? 1.05 : 1.14 });
     Object.assign(this, p);
     const { body } = p;
+    this.guard = guard;
 
-    // Square shoulders with brass epaulettes, a brass-buckled belt, flat cap, baton, lantern.
-    body.add(part(new THREE.BoxGeometry(0.7, 0.13, 0.32), 0x6a322d, 0, 1.24, 0));
+    // Square shoulders with brass epaulettes, a brass-buckled belt, a hat, baton, lamp.
+    body.add(part(new THREE.BoxGeometry(0.7, 0.13, 0.32), warden ? 0x243246 : 0x6a322d, 0, 1.24, 0));
     for (const side of [-1, 1]) {
       body.add(part(new THREE.BoxGeometry(0.16, 0.05, 0.3), 0xd9a441, side * 0.3, 1.32, 0, { metalness: 0.8, roughness: 0.35 }));
     }
     body.add(part(new THREE.CylinderGeometry(0.265, 0.275, 0.07, 14), 0x1a1410, 0, 0.98, 0));
     body.add(part(new THREE.BoxGeometry(0.1, 0.09, 0.04), 0xd9a441, 0, 0.98, 0.27, { metalness: 0.8, roughness: 0.35 }));
-    body.add(part(new THREE.CylinderGeometry(0.19, 0.2, 0.12, 14), 0x18202e, 0, 1.66, 0));
-    body.add(part(new THREE.CylinderGeometry(0.28, 0.28, 0.025, 14), 0x18202e, 0, 1.61, 0.08));
-    body.add(part(new THREE.BoxGeometry(0.08, 0.05, 0.02), 0xd9a441, 0, 1.67, 0.2, { metalness: 0.8, roughness: 0.35 }));
-    body.add(part(new THREE.CylinderGeometry(0.03, 0.03, 0.5, 8), 0x0e0e10, -0.3, 0.72, -0.05).rotateX(0.3));
+    if (warden) {
+      // A tall narrow helmet with a brass crest, and a baton tipped with lumen.
+      body.add(part(new THREE.CylinderGeometry(0.15, 0.19, 0.42, 14), 0x1a2230, 0, 1.78, 0, { metalness: 0.5, roughness: 0.4 }));
+      body.add(part(new THREE.BoxGeometry(0.04, 0.16, 0.36), 0xd9a441, 0, 2.02, 0, { metalness: 0.8, roughness: 0.35 }));
+      body.add(part(new THREE.BoxGeometry(0.06, 0.3, 0.05), 0x37d6c0, 0, 0.95, 0.28, { emissiveIntensity: 0.8 }));
+      body.add(part(new THREE.CylinderGeometry(0.03, 0.03, 0.55, 8), 0x0e0e10, -0.32, 0.72, -0.05).rotateX(0.3));
+      body.add(new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.4, 2.6, 2.2) })).translateX(-0.32).translateY(0.46).translateZ(-0.13));
+    } else {
+      body.add(part(new THREE.CylinderGeometry(0.19, 0.2, 0.12, 14), 0x18202e, 0, 1.66, 0));
+      body.add(part(new THREE.CylinderGeometry(0.28, 0.28, 0.025, 14), 0x18202e, 0, 1.61, 0.08));
+      body.add(part(new THREE.BoxGeometry(0.08, 0.05, 0.02), 0xd9a441, 0, 1.67, 0.2, { metalness: 0.8, roughness: 0.35 }));
+      body.add(part(new THREE.CylinderGeometry(0.03, 0.03, 0.5, 8), 0x0e0e10, -0.3, 0.72, -0.05).rotateX(0.3));
+    }
 
     // The lantern hangs from the outstretched right hand and stays upright as the arm moves.
     this.lanternHolder = new THREE.Group();
     this.lanternHolder.position.set(0, -0.5, 0);
     this.arms[1].add(this.lanternHolder);
-    this.lanternMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.1, 0.9) });
+    // A watchman carries an oil lantern (warm); a warden a lumen lamp (cold white).
+    this.lampColour = warden ? new THREE.Color(2.2, 2.6, 3.0) : new THREE.Color(3, 2.1, 0.9);
+    this.lanternMat = new THREE.MeshBasicMaterial({ color: this.lampColour.clone() });
     this.lanternHolder.add(new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.2, 0.15), this.lanternMat).translateY(-0.2));
     this.lanternHolder.add(part(new THREE.ConeGeometry(0.14, 0.09, 4), 0x1a1410, 0, -0.06, 0));
     this.lanternHolder.add(part(new THREE.BoxGeometry(0.18, 0.03, 0.18), 0x1a1410, 0, -0.31, 0));
@@ -162,7 +177,7 @@ export class GuardFigure {
 
     // The lantern beam is the guard's sight: what it lights, the guard can see.
     // It casts real shadows, so anything behind a stall or wall is visibly dark and safe.
-    this.beam = new THREE.SpotLight(0xffc46a, 90, SIGHT.range * S + 0.6, SIGHT.halfCone, 0.35, 1.4);
+    this.beam = new THREE.SpotLight(warden ? 0xdce8ff : 0xffc46a, 90, guard.range * S + 0.6, guard.halfCone, 0.35, 1.4);
     this.beam.castShadow = true;
     this.beam.shadow.mapSize.set(1024, 1024);
     this.beam.shadow.camera.near = 0.25;
@@ -193,7 +208,7 @@ export class GuardFigure {
     this.last = null;
     this.walk = 0;
     this.fall = 0; // eases to 1 while the guard is stunned and doubled over
-    this.warm = new THREE.Color(0xffc46a);
+    this.warm = new THREE.Color(warden ? 0xdce8ff : 0xffc46a);
     this.red = new THREE.Color(0xff4a3a);
   }
 
@@ -229,7 +244,11 @@ export class GuardFigure {
     this.beam.intensity = (pursuing ? 130 : 90 + Math.sin(time * 11) * 4) * (1 - this.fall);
     this.beam.position.set(x + dirX * 0.75, 1.2, z + dirZ * 0.75);
     this.beam.target.position.set(x + dirX * 5, 0.25, z + dirZ * 5);
-    this.lanternMat.color.setRGB(pursuing ? 3.2 : 3, pursuing ? 0.7 : 2.1, pursuing ? 0.5 : 0.9);
+    if (pursuing) this.lanternMat.color.setRGB(3.2, 0.7, 0.5);
+    else this.lanternMat.color.copy(this.lampColour);
+
+    // Only guards near the view redraw their shadows each frame; it is the costliest part of a lamp.
+    this.beam.shadow.autoUpdate = this.near !== false;
 
     const pts = guard.conePoints();
     const pos = this.cone.geometry.attributes.position;
@@ -250,7 +269,7 @@ export class GuardFigure {
       }
       const size = pursuing ? 1 + Math.sin(time * 12) * 0.08 : 0.55 + guard.meter * 0.45;
       this.icon.scale.set(size, size, 1);
-      this.icon.position.set(x, 2.95, z);
+      this.icon.position.set(x, guard.kind === 'warden' ? 3.25 : 2.95, z);
     }
   }
 }

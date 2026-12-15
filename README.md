@@ -2,9 +2,21 @@
 
 An original top-down 3D crime game about a thief who uses magic in a sprawling fantasy city.
 
-**Status:** early build. Steps 1 to 4 of the [plan](docs/PLAN.md) are in: walking around Brassmarket, all three spells (Blink, Echo, Thread), a patrolling watchman and a sentry. The city is real-time 3D with lighting, shadows, rain and glow, all generated in code with three.js.
+**Status:** early build. Steps 1 to 5 of the [plan](docs/PLAN.md) are in: Brassmarket in real-time 3D, all three spells (Blink, Echo, Thread), and one full robbery of the Bank of the Veil, from getting in to getting the haul home.
 
-The current goal: get into the bank's gated service yard. Lure the sentry away with Echo, then Thread the gate lever through the bars.
+## The job
+
+Steal the Veil core from the bank's vault and bring it back to the hideout. A checklist on screen tracks what you have.
+
+- **Three ways in:** the front door on Ledger Street (a camera sweeps the hall); the service door in the gated yard (lure the sentry with Echo, Thread the lever); or the vent in the alley west of the bank (Thread the grate off; guards cannot follow you through).
+- **The vault** needs a code, written in a ledger in the records room.
+- **Beams** guard the corridor in front of the vault. Breaking one raises the alarm; Blink carries you across without touching them.
+- **The security key** is in the side office. It opens the security room, whose console turns off the cameras and the beams.
+- **The warden** patrols the back corridor and the hall with a lumen lamp. He notices you faster than a watchman but never leaves the bank.
+- **The alarm** goes off if a camera watches you too long, you break a beam, or the warden gives chase. The lamps turn red, the warden comes for you, and the street watch heads for the bank's front door. You can still get away.
+- **Caught** means the haul is lost and the bank is set back as it was. Your spells and charges are not affected.
+
+You can walk up to things to take them, or pull them to you with Thread from across a room.
 
 **Play it:** https://21e8-miner.github.io/veyra/
 
@@ -27,8 +39,9 @@ Then open http://localhost:8123 in a browser. three.js loads from a CDN, so the 
 | Blink in the direction you face | Space |
 | Echo: make a sound where the mouse points, to lure guards | Left click, or E |
 | Thread: pull the marked object under the mouse | Right click, or Q |
+| Run the job again, from the end screen | R |
 
-The three spells share three lumen charges, which refill one every four seconds. Things Thread can pull have a small teal diamond floating over them: the gate lever, and a barrel beside each market stall (yank one to trip a guard standing next to it).
+The three spells share three lumen charges, which refill one every four seconds. Things Thread can pull have a small teal diamond floating over them: the gate lever, the alley vent grate, everything worth taking in the bank, and a barrel beside each market stall (yank one to trip a guard standing next to it).
 
 ## Where the code lives
 
@@ -37,14 +50,16 @@ The three spells share three lumen charges, which refill one every four seconds.
 | `index.html` | The page, the interface layout, and the three.js import |
 | `src/main.js` | Starts everything and runs the frame loop |
 | `src/config.js` | Tile size and palette |
-| `src/game.js` | The game state and rules, including Echo and Thread, with no drawing |
-| `src/map.js` | The Brassmarket grid, buildings, named places, line of sight, pathfinding |
+| `src/game.js` | The game state and rules: spells, the bank job, the alarm and the haul, with no drawing |
+| `src/map.js` | The Brassmarket grid, buildings, the bank's rooms, doors, items, cameras and beams, line of sight, pathfinding |
 | `src/player.js` | Movement, sneaking, Blink and its charges |
-| `src/guard.js` | Guards: sight, hearing, detection meter, and their states |
+| `src/guard.js` | Guards: sight, hearing, detection meter, their states, and the warden's leash |
+| `src/camera.js` | Security cameras: sweep, sight and detection |
 | `src/input.js` | Keyboard and mouse |
 | `src/hud.js` | The on-screen interface |
 | `src/render/view.js` | Camera, lights, glow and colour passes, building fade |
 | `src/render/city.js` | Builds the 3D district from the map |
+| `src/render/bank.js` | The bank's interior cutaway: rooms, furniture, vault, beams, cameras, loot |
 | `src/render/textures.js` | Paints every surface texture in code |
 | `src/render/actors.js` | The thief and watchman figures and the lantern beam |
 | `src/render/effects.js` | Rain, splashes, lumen motes, and the Blink, Echo and Thread effects |

@@ -15,6 +15,7 @@ function frame(now) {
   last = now;
   const wants = input.read();
   wants.aim = view.pick(input.mouse);
+  if (wants.restart && game.job.done) location.reload(); // run the job again
   game.update(dt, wants);
   view.render(dt);
   hud.update();

@@ -2,7 +2,7 @@
 export class Input {
   constructor(target = window) {
     this.down = new Set();
-    this.queued = { blink: false, echo: false, thread: false };
+    this.queued = { blink: false, echo: false, thread: false, restart: false };
     this.mouse = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
     const used = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
     window.addEventListener('keydown', (e) => {
@@ -11,6 +11,7 @@ export class Input {
         if (e.code === 'Space') this.queued.blink = true;
         if (e.code === 'KeyE') this.queued.echo = true;
         if (e.code === 'KeyQ') this.queued.thread = true;
+        if (e.code === 'KeyR') this.queued.restart = true;
       }
       this.down.add(e.code);
     });
@@ -38,7 +39,7 @@ export class Input {
       sneak: has('ShiftLeft', 'ShiftRight'),
       ...this.queued,
     };
-    this.queued = { blink: false, echo: false, thread: false };
+    this.queued = { blink: false, echo: false, thread: false, restart: false };
     return out;
   }
 }

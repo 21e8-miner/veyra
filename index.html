@@ -16,6 +16,23 @@
     #top-left { top: 26px; left: 32px; max-width: 46vw; }
     #region { font-size: 30px; letter-spacing: 0.14em; text-transform: uppercase; font-variant: small-caps; }
     #objective { margin-top: 6px; font-size: 16px; color: #d8dde6; letter-spacing: 0.02em; }
+    #tasks { list-style: none; margin: 10px 0 0; padding: 0; font-size: 14px; color: #aab4c4; }
+    #tasks li { margin: 3px 0; }
+    #tasks li::before { content: "◇"; color: #d9a441; margin-right: 8px; font-size: 11px; }
+    #tasks li.done { color: #6b7686; text-decoration: line-through; text-decoration-color: rgba(217,164,65,0.6); }
+    #tasks li.done::before { content: "◆"; }
+    #watch[data-state="alarm"] { color: #ff6a5a; animation: alarm 0.5s steps(2) infinite; }
+    #watch[data-state="alarm"]::before { content: "◆ "; }
+    @keyframes alarm { 50% { opacity: 0.45; } }
+    #done {
+      inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(7, 11, 20, 0.72);
+      opacity: 0; transition: opacity 0.8s; pointer-events: none;
+    }
+    #done.on { opacity: 1; }
+    #done > div { text-align: center; padding: 34px 56px; border-top: 1px solid #d9a441; border-bottom: 1px solid #d9a441; background: rgba(7, 11, 20, 0.85); }
+    #done h1 { margin: 0 0 6px; font-size: 40px; letter-spacing: 0.18em; font-weight: normal; font-variant: small-caps; }
+    #done p { margin: 10px 0; font-size: 18px; color: #d8dde6; }
+    #done small { display: block; margin-top: 18px; font-size: 13px; letter-spacing: 0.2em; text-transform: uppercase; color: #8a96a8; }
     #objective::before { content: "◆"; color: #d9a441; margin-right: 8px; font-size: 11px; vertical-align: 2px; }
     #top-right { top: 30px; right: 32px; text-align: right; }
     #top-right small { display: block; font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase; color: #8a96a8; }
@@ -57,11 +74,12 @@
   <canvas id="view"></canvas>
   <div id="hud">
     <div id="flash"></div>
-    <div id="top-left"><div id="region"></div><div id="objective"></div></div>
+    <div id="top-left"><div id="region"></div><div id="objective"></div><ul id="tasks"></ul></div>
     <div id="top-right"><small>City watch</small><div id="watch"></div></div>
     <div id="bottom-left"><small>Lumen</small><div id="charges"></div></div>
     <div id="help"><b>WASD</b>move <b>Shift</b>sneak <b>Space</b>Blink <b>Click</b>Echo <b>Right-click</b>Thread</div>
     <div id="message"></div>
+    <div id="done"><div><h1>The Veil Job</h1><p id="done-haul"></p><p id="done-style"></p><small>Press R to run it again</small></div></div>
   </div>
   <script type="module" src="src/main.js"></script>
 </body>

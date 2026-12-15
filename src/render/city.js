@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { MAP_W, MAP_H, T, PLACES } from '../map.js';
 import { rng } from './textures.js';
 import { buildVendor } from './actors.js';
+import { buildBank } from './bank.js';
 
 // Turns the map's tile grid and building list into a 3D district.
 // One tile is one unit. x runs east, z runs south, y is up.
@@ -172,7 +173,9 @@ export function buildCity(scene, map, tex, fx) {
       const z = 2 + r() * (MAP_H - 4);
       let open = true;
       for (const [ox, oz] of [[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]]) {
-        if (map.tile(Math.floor(x + ox), Math.floor(z + oz)) !== T.GROUND) open = false;
+        const tx = Math.floor(x + ox);
+        const tz = Math.floor(z + oz);
+        if (map.tile(tx, tz) !== T.GROUND || map.inBank(tx, tz)) open = false;
       }
       if (open) spots.push([x, z]);
     }
@@ -348,6 +351,7 @@ export function buildCity(scene, map, tex, fx) {
     const style = STYLE[b.kind];
     const H = b.height;
     const group = new THREE.Group();
+    const lights = []; // lights that should dim when the building fades
     group.position.set(b.x + b.w / 2, 0, b.y + b.h / 2);
     const wallTex = tex[style.wall];
     const mats = {
@@ -470,7 +474,8 @@ export function buildCity(scene, map, tex, fx) {
     const doorW = b.kind === 'bank' ? 1.7 : 0.85;
     const doorH = b.kind === 'bank' ? 2.7 : 1.6;
     const doorX = b.kind === 'bank' ? PLACES.bankDoor.x + 0.5 - group.position.x : 0;
-    const door = new THREE.Mesh(new THREE.BoxGeometry(doorW, doorH, 0.14), mats.trim);
+    // The bank's doors stand open onto a dark lobby; everyone else's are shut.
+    const door = new THREE.Mesh(new THREE.BoxGeometry(doorW, doorH, 0.14), b.kind === 'bank' ? (mats.doorway = new THREE.MeshBasicMaterial({ color: 0x0a0806 })) : mats.trim);
     door.position.set(doorX, doorH / 2, b.h / 2 + 0.03);
     group.add(door);
     const label = SIGNS[b.kind];
@@ -504,29 +509,28 @@ export function buildCity(scene, map, tex, fx) {
         group.add(band);
       }
       // The service door, on the side wall inside the gated yard.
-      const side = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.7, 1), mats.trim);
-      side.position.set(b.w / 2 + 0.03, 0.85, PLACES.goal.y + 0.5 - group.position.z);
+      const side = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.7, 0.9), mats.doorway);
+      side.position.set(b.w / 2 + 0.03, 0.85, PLACES.serviceDoor.y + 0.5 - group.position.z);
       group.add(side);
       const signMat = new THREE.MeshBasicMaterial({ map: tex.sign('BANK OF THE VEIL') });
       mats.sign = signMat;
       const sign = new THREE.Mesh(new THREE.PlaneGeometry(8, 1), signMat);
       sign.position.set(doorX, 3.55, b.h / 2 + 0.34);
       group.add(sign);
-      const lock = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.06, 20).rotateX(Math.PI / 2), mats.glow);
-      lock.position.set(doorX, 1.4, b.h / 2 + 0.12);
-      group.add(lock);
       mats.dome = new THREE.MeshStandardMaterial({
         color: 0x1c6a66, emissive: 0x37d6c0, emissiveIntensity: 1.1, roughness: 0.15, metalness: 0.4,
       });
       const dome = new THREE.Mesh(new THREE.SphereGeometry(3.2, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), mats.dome);
       dome.position.set(0, H + 0.3, 0);
       group.add(dome);
-      const ring = shadowed(new THREE.Mesh(new THREE.TorusGeometry(3.25, 0.16, 8, 40).rotateX(Math.PI / 2), brassMat));
+      mats.ring = brassMat.clone(); // its own copy, so it fades with the rest of the building
+      const ring = shadowed(new THREE.Mesh(new THREE.TorusGeometry(3.25, 0.16, 8, 40).rotateX(Math.PI / 2), mats.ring));
       ring.position.set(0, H + 0.36, 0);
       group.add(ring);
       const light = new THREE.PointLight(0x37d6c0, 60, 16, 2);
       light.position.set(group.position.x, H + 4.2, group.position.z);
       scene.add(light);
+      lights.push({ light, intensity: 60 });
       animated.push((t) => {
         mats.dome.emissiveIntensity = 1.1 + Math.sin(t * 1.7) * 0.18 + Math.sin(t * 7.3) * 0.05;
       });
@@ -556,12 +560,17 @@ export function buildCity(scene, map, tex, fx) {
 
     scene.add(group);
     buildings.push({
+      kind: b.kind,
       group,
+      lights,
       mats: Object.values(mats),
       box: { x0: b.x, x1: b.x + b.w, z0: b.y, z1: b.y + b.h, top },
       opacity: 1,
     });
   }
+
+  // ---- The inside of the bank ----
+  const bank = buildBank(scene, map, tex, fx, lamps, { stoneMat, woodMat, ironMat, brassMat });
 
   // ---- Market stalls, vendors, crate stacks and the tram ----
   {
@@ -795,6 +804,7 @@ export function buildCity(scene, map, tex, fx) {
   return {
     lamps,
     buildings,
+    bank,
     grateSpots,
     gate,
     lever,

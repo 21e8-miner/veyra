@@ -102,7 +102,21 @@ Rooms and routes are fixed. Details are drawn fresh each attempt.
 └───────┴───────────────────────────────────────┘
 ```
 
-### Routes
+### As built (step 5)
+
+```
+ y1   ═══════════════════ north wall ═══════════════════
+ y2-4  VAULT 65-70     ║ RECORDS 72-77 ║ SECURITY 79-83
+       core, 3 purses  ║ ledger (code) ║ console
+ y5   ══vault door(68)═╩═══doorway(75)═╩═security door(81)═
+ y6-7 vent(64) ▶ BACK CORRIDOR  [beams 70-72]  camera ◀ service door(84)
+ y8   ═══════════════════ staff door(77) ═══════════════
+ y9-12 SIDE OFFICE 65-69 │ PUBLIC HALL 71-83: camera, two pillars, counter
+       key              office door(70)
+ y13  ═══════════════════ front door(74) ═══════════════
+```
+
+### Routes (original design)
 
 - **Public door:** easy to enter, watched by a camera and civilians.
 - **Roof vent:** quiet, needs the rooftop path and a Blink across a gap.

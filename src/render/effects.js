@@ -6,7 +6,8 @@ const S = 1 / TILE;
 // Rain: a few thousand short streaks that fall, wrap round, and follow the camera.
 // All the movement happens on the graphics card, so it costs almost nothing.
 export class Rain {
-  constructor(scene, count = 2600) {
+  // `roof` is a rectangle (x0, z0, x1, z1) where no rain falls.
+  constructor(scene, roof, count = 2600) {
     const seeds = new Float32Array(count * 2 * 3);
     const ends = new Float32Array(count * 2);
     for (let i = 0; i < count; i++) {
@@ -19,7 +20,7 @@ export class Rain {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(seeds, 3));
     geo.setAttribute('end', new THREE.BufferAttribute(ends, 1));
-    this.uniforms = { uTime: { value: 0 }, uCentre: { value: new THREE.Vector3() } };
+    this.uniforms = { uTime: { value: 0 }, uCentre: { value: new THREE.Vector3() }, uRoof: { value: roof } };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
       transparent: true,
@@ -28,6 +29,7 @@ export class Rain {
         attribute float end;
         uniform float uTime;
         uniform vec3 uCentre;
+        uniform vec4 uRoof;
         varying float vFade;
         void main() {
           const vec3 box = vec3(44.0, 15.0, 34.0);
@@ -38,6 +40,7 @@ export class Rain {
           p.y = box.y - mod(position.y * box.y + uTime * speed, box.y) + end * 0.5;
           p.x += p.y * 0.1;
           vFade = 1.0 - end * 0.7;
+          if (p.x > uRoof.x && p.x < uRoof.z && p.z > uRoof.y && p.z < uRoof.w) vFade = 0.0;
           gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
         }`,
       fragmentShader: `
@@ -123,12 +126,12 @@ export class BlinkEffect {
 // Raindrops hitting the ground: small rings that appear, widen and fade.
 // Each one picks a new random spot every time it restarts.
 export class Splashes {
-  constructor(scene, count = 500) {
+  constructor(scene, roof, count = 500) {
     const seeds = new Float32Array(count * 3);
     for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random();
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(seeds, 3));
-    this.uniforms = { uTime: { value: 0 }, uCentre: { value: new THREE.Vector3() }, uScale: { value: 1 } };
+    this.uniforms = { uTime: { value: 0 }, uCentre: { value: new THREE.Vector3() }, uScale: { value: 1 }, uRoof: { value: roof } };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
       transparent: true,
@@ -137,6 +140,7 @@ export class Splashes {
         uniform float uTime;
         uniform vec3 uCentre;
         uniform float uScale;
+        uniform vec4 uRoof;
         varying float vLife;
         float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         void main() {
@@ -151,6 +155,7 @@ export class Splashes {
           vec4 view = viewMatrix * vec4(p, 1.0);
           gl_Position = projectionMatrix * view;
           gl_PointSize = uScale * (0.06 + vLife * 0.22) / -view.z;
+          if (p.x > uRoof.x && p.x < uRoof.z && p.z > uRoof.y && p.z < uRoof.w) gl_PointSize = 0.0;
         }`,
       fragmentShader: `
         varying float vLife;
@@ -176,7 +181,8 @@ export class Splashes {
 
 // Lumen motes: specks of teal light that drift up from the canal, the bank and the street grates.
 export class Motes {
-  constructor(scene, sources) {
+  // `roof`: while hideRoof is set, motes over this rectangle (x0, z0, x1, z1) are hidden.
+  constructor(scene, sources, roof) {
     const pos = [];
     const seed = [];
     for (const s of sources) {
@@ -188,7 +194,7 @@ export class Motes {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('seed', new THREE.Float32BufferAttribute(seed, 3));
-    this.uniforms = { uTime: { value: 0 }, uScale: { value: 1 } };
+    this.uniforms = { uTime: { value: 0 }, uScale: { value: 1 }, uRoof: { value: roof }, uHide: { value: 0 } };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
       transparent: true,
@@ -196,6 +202,8 @@ export class Motes {
       blending: THREE.AdditiveBlending,
       vertexShader: `
         attribute vec3 seed;
+        uniform vec4 uRoof;
+        uniform float uHide;
         uniform float uTime;
         uniform float uScale;
         varying float vFade;
@@ -209,6 +217,7 @@ export class Motes {
           vec4 view = viewMatrix * vec4(p, 1.0);
           gl_Position = projectionMatrix * view;
           gl_PointSize = uScale * (0.05 + seed.x * 0.07) / -view.z;
+          if (uHide > 0.5 && p.x > uRoof.x && p.x < uRoof.z && p.z > uRoof.y && p.z < uRoof.w) gl_PointSize = 0.0;
         }`,
       fragmentShader: `
         varying float vFade;
@@ -223,9 +232,10 @@ export class Motes {
     scene.add(this.points);
   }
 
-  update(time, pixelsPerUnit) {
+  update(time, pixelsPerUnit, hideRoof = false) {
     this.uniforms.uTime.value = time;
     this.uniforms.uScale.value = pixelsPerUnit;
+    this.uniforms.uHide.value = hideRoof ? 1 : 0;
   }
 }
 

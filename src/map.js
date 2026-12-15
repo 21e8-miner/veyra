@@ -3,14 +3,27 @@ import { TILE } from './config.js';
 export const MAP_W = 90;
 export const MAP_H = 51;
 
-export const T = { GROUND: 0, WALL: 1, WATER: 2, BRIDGE: 3, CRATE: 4, TRACK: 5, GATE: 6 };
+// DOOR: a locked door (blocks walking and sight until opened).
+// VENT: a crawlspace only the player fits through; it blocks sight.
+// DESK: furniture you cannot walk through but can see over.
+export const T = { GROUND: 0, WALL: 1, WATER: 2, BRIDGE: 3, CRATE: 4, TRACK: 5, GATE: 6, DOOR: 7, VENT: 8, DESK: 9 };
+
+// The Bank of the Veil's footprint, in tiles (x1 and y1 are one past the edge).
+export const BANK = { x0: 64, y0: 1, x1: 85, y1: 14 };
 
 // Named places, in tile coordinates. Scenes read these instead of hard-coding numbers.
 export const PLACES = {
   playerStart: { x: 15, y: 42 },
-  goal: { x: 86, y: 6 }, // inside the bank's service yard
   sentryPost: { x: 87, y: 15, facing: Math.PI }, // faces west along Ledger Street
   bankDoor: { x: 74, y: 14 },
+  serviceDoor: { x: 84, y: 7 },
+  // The warden walks the back corridor and the public hall.
+  wardenPatrol: [
+    { x: 82, y: 7 },
+    { x: 73, y: 6 },
+    { x: 77, y: 10 },
+    { x: 82, y: 11 },
+  ],
   marketPatrol: [
     { x: 32, y: 19 },
     { x: 57, y: 19 },
@@ -20,6 +33,12 @@ export const PLACES = {
 };
 
 const REGIONS = [
+  { name: 'The Vault', x0: 65, x1: 70, y0: 2, y1: 4 },
+  { name: 'Records Room', x0: 72, x1: 77, y0: 2, y1: 4 },
+  { name: 'Security Room', x0: 79, x1: 83, y0: 2, y1: 4 },
+  { name: 'Back Corridor', x0: 64, x1: 84, y0: 5, y1: 8 },
+  { name: 'Side Office', x0: 65, x1: 69, y0: 9, y1: 12 },
+  { name: 'Public Hall', x0: 70, x1: 83, y0: 9, y1: 13 },
   { name: 'Market Square', x0: 30, x1: 59, y0: 18, y1: 31 },
   { name: 'Coil Lane', x0: 1, x1: 25, y0: 24, y1: 25 },
   { name: 'Clock Arcade', x0: 30, x1: 59, y0: 1, y1: 13 },
@@ -105,6 +124,101 @@ export class CityMap {
       p.barrel = { x: p.x + p.w / 2 + p.side * (p.w / 2 - 0.5), y: p.y + p.h / 2 - 0.55 };
       this.threadTargets.push({ id: 'barrel' + i, kind: 'barrel', x: p.barrel.x * TILE, y: p.barrel.y * TILE });
     });
+
+    this.buildBank();
+  }
+
+  // ---- The Bank of the Veil, inside ----
+  //
+  //  y2-4   VAULT (65-70) | RECORDS (72-77) | SECURITY (79-83)
+  //  y5     wall, with the vault door (68), records doorway (75), security door (81)
+  //  y6-7   BACK CORRIDOR, beam grid at x70-72; the vent at (64,7); the service door at (84,7)
+  //  y8     wall, with the staff door (77)
+  //  y9-12  SIDE OFFICE (65-69) | office door (70,11) | PUBLIC HALL (71-83)
+  //  y13    wall, with the front door (74)
+  //
+  // Three ways in: the front door (watched by a camera), the service door (behind the yard gate),
+  // and the vent from the west alley (Thread its grate off; guards cannot follow you in).
+  buildBank() {
+    const { GROUND, WALL, DESK, CRATE } = T;
+    const set = (x, y, t) => (this.grid[y * this.w + x] = t);
+    const c = (t) => (t + 0.5) * TILE; // tile centre in map pixels
+
+    this.rect(65, 2, 19, 11, GROUND); // hollow out the building, keeping its outer walls
+    this.rect(65, 5, 19, 1, WALL);
+    this.rect(71, 2, 1, 3, WALL);
+    this.rect(78, 2, 1, 3, WALL);
+    this.rect(65, 8, 19, 1, WALL);
+    this.rect(70, 9, 1, 4, WALL);
+    for (const [x, y] of [[75, 5], [77, 8], [70, 11], [74, 13], [84, 7]]) set(x, y, GROUND); // open doorways
+    set(73, 10, WALL); // pillars in the hall, which also give cover from its camera
+    set(78, 11, WALL);
+
+    // Furniture. Shelves block sight; desks, counters and the console do not.
+    this.furniture = [
+      { kind: 'desk', x: 66, y: 10, w: 2, h: 1 },
+      { kind: 'shelf', x: 72, y: 2, w: 2, h: 1 },
+      { kind: 'shelf', x: 76, y: 2, w: 2, h: 1 },
+      { kind: 'desk', x: 74, y: 3, w: 2, h: 1 },
+      { kind: 'console', x: 82, y: 2, w: 2, h: 1 },
+      { kind: 'counter', x: 79, y: 9, w: 5, h: 1 },
+      { kind: 'pedestal', x: 67, y: 3, w: 1, h: 1 },
+    ];
+    for (const f of this.furniture) this.rect(f.x, f.y, f.w, f.h, f.kind === 'shelf' ? CRATE : DESK);
+
+    // Locked doors and what opens them.
+    this.doors = {
+      security: { x: 81, y: 5, needs: 'key', open: false },
+      vault: { x: 68, y: 5, needs: 'code', open: false },
+    };
+    this.vent = { x: 64, y: 7, open: false };
+    this.beams = { x0: 70, x1: 72, y0: 6, y1: 7, on: true };
+    this.console = { x: 83 * TILE, y: c(2) };
+
+    // Things to take. Walk up to them, or pull them to you with Thread.
+    this.items = [
+      { id: 'key', kind: 'key', x: c(66), y: c(10) },
+      { id: 'ledger', kind: 'ledger', x: c(75), y: c(3) },
+      { id: 'core', kind: 'core', x: c(67), y: c(3), value: 1000 },
+      { id: 'purse1', kind: 'purse', x: c(65), y: c(2), value: 120 },
+      { id: 'purse2', kind: 'purse', x: c(70), y: c(2), value: 120 },
+      { id: 'purse3', kind: 'purse', x: c(65), y: c(4), value: 120 },
+    ];
+    this.threadTargets.push({ id: 'vent', kind: 'vent', x: 63.7 * TILE, y: c(7) }); // the grate, on the alley side
+    for (const item of this.items) this.threadTargets.push({ id: item.id, kind: 'item', item, x: item.x, y: item.y });
+
+    // Cameras: where they hang, the middle of their sweep, how far either side it swings, and how long a sweep takes.
+    this.cameras = [
+      { id: 'hall', x: 71.2 * TILE, y: 9.15 * TILE, base: 0.45, amp: 0.65, period: 9, range: 8 * TILE, halfCone: 0.42 },
+      { id: 'corridor', x: 83.4 * TILE, y: 6.1 * TILE, base: Math.PI, amp: 0.4, period: 8, range: 7.5 * TILE, halfCone: 0.38 },
+    ];
+    this.resetBank();
+  }
+
+  // Put the bank back the way it was: everything locked, every item in place.
+  resetBank() {
+    for (const d of Object.values(this.doors)) this.setDoor(d, false);
+    this.setVent(false);
+    this.setGate(false);
+    this.beams.on = true;
+    for (const item of this.items) item.taken = false;
+    for (const t of this.threadTargets) t.active = true;
+  }
+
+  setDoor(door, open) {
+    door.open = open;
+    this.grid[door.y * this.w + door.x] = open ? T.GROUND : T.DOOR;
+  }
+
+  setVent(open) {
+    this.vent.open = open;
+    this.grid[this.vent.y * this.w + this.vent.x] = open ? T.VENT : T.WALL;
+    const target = this.threadTargets.find((t) => t.id === 'vent');
+    if (target) target.active = !open;
+  }
+
+  inBank(tx, ty) {
+    return tx >= BANK.x0 && tx < BANK.x1 && ty >= BANK.y0 && ty < BANK.y1;
   }
 
   setGate(open) {
@@ -130,24 +244,25 @@ export class CityMap {
     return this.tile(Math.floor(x / TILE), Math.floor(y / TILE));
   }
 
-  walkable(t) {
-    return t === T.GROUND || t === T.BRIDGE || t === T.TRACK;
+  // Guards walk on these. The player can also crawl through vents.
+  walkable(t, player = false) {
+    return t === T.GROUND || t === T.BRIDGE || t === T.TRACK || (player && t === T.VENT);
   }
 
   // True when a box centred on (x, y) stands entirely on walkable tiles.
   // The box must be smaller than a tile, so checking its corners is enough.
-  boxFree(x, y, hw, hh) {
+  boxFree(x, y, hw, hh, player = false) {
     return (
-      this.walkable(this.tileAtPx(x - hw, y - hh)) &&
-      this.walkable(this.tileAtPx(x + hw, y - hh)) &&
-      this.walkable(this.tileAtPx(x - hw, y + hh)) &&
-      this.walkable(this.tileAtPx(x + hw, y + hh))
+      this.walkable(this.tileAtPx(x - hw, y - hh), player) &&
+      this.walkable(this.tileAtPx(x + hw, y - hh), player) &&
+      this.walkable(this.tileAtPx(x - hw, y + hh), player) &&
+      this.walkable(this.tileAtPx(x + hw, y + hh), player)
     );
   }
 
   blocksSightPx(x, y) {
     const t = this.tileAtPx(x, y);
-    return t === T.WALL || t === T.CRATE;
+    return t === T.WALL || t === T.CRATE || t === T.DOOR || t === T.VENT;
   }
 
   // How far a sight ray travels from (x, y) before it hits a wall or crate.
@@ -178,9 +293,9 @@ export class CityMap {
 
   // Breadth-first search over walkable tiles. Takes and returns tile coordinates.
   // Returns the steps after the start tile, an empty list if already there, or null if unreachable.
-  findPath(sx, sy, tx, ty) {
+  findPath(sx, sy, tx, ty, player = false) {
     if (sx === tx && sy === ty) return [];
-    if (!this.walkable(this.tile(tx, ty))) return null;
+    if (!this.walkable(this.tile(tx, ty), player)) return null;
     const w = this.w;
     const prev = new Int32Array(w * this.h).fill(-1);
     const start = sy * w + sx;
@@ -195,7 +310,7 @@ export class CityMap {
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const nx = cx + dx;
         const ny = cy + dy;
-        if (!this.walkable(this.tile(nx, ny))) continue;
+        if (!this.walkable(this.tile(nx, ny), player)) continue;
         const ni = ny * w + nx;
         if (prev[ni] !== -1) continue;
         prev[ni] = cur;

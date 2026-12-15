@@ -6,6 +6,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { TILE } from '../config.js';
+import { BANK } from '../map.js';
 import { makeTextures } from './textures.js';
 import { buildCity } from './city.js';
 import { PlayerFigure, GuardFigure } from './actors.js';
@@ -16,6 +17,7 @@ const NIGHT = 0x070b14;
 const CAMERA_OFFSET = new THREE.Vector3(0, 16.5, 10.5); // high and to the south, looking down
 const LAMP_LIGHTS = 8; // how many lanterns cast real light at once
 const LAMP_REACH = 15;
+const ROOF = new THREE.Vector4(BANK.x0, BANK.y0, BANK.x1, BANK.y1); // no rain falls inside the bank
 
 // Final colour pass: darkens the corners and leans shadows cool and highlights warm.
 const GRADE = {
@@ -79,9 +81,9 @@ export class View {
     }
 
     this.playerFigure = new PlayerFigure(scene);
-    this.guardFigures = game.guards.map(() => new GuardFigure(scene, tex.icons, fx));
-    this.rain = new Rain(fx);
-    this.splashes = new Splashes(fx);
+    this.guardFigures = game.guards.map((g) => new GuardFigure(scene, tex.icons, fx, g));
+    this.rain = new Rain(fx, ROOF);
+    this.splashes = new Splashes(fx, ROOF);
     this.blink = new BlinkEffect(fx);
     this.motes = new Motes(fx, [
       { x: 45, z: 43, w: 5.5, d: 13, y: -0.4, count: 70, height: 3 },
@@ -89,7 +91,7 @@ export class View {
       { x: 74.5, z: 15, w: 20, d: 2, count: 30 },
       { x: 83, z: 45, w: 2, d: 1.5, y: 2.5, count: 12, height: 2 },
       ...this.city.grateSpots.map(([x, z]) => ({ x, z, w: 0.8, d: 0.8, count: 7, height: 2.2 })),
-    ]);
+    ], ROOF);
     game.player.onBlink = (from, to) => this.blink.play(from, to);
 
     // Echo and Thread: effects, the aiming ring under the cursor, and a diamond over each Thread target.
@@ -98,8 +100,7 @@ export class View {
     game.onEcho = (point) => this.echo.play(point);
     game.onThread = (target) => {
       this.thread.play(this.handPosition(), this.targetPosition(target));
-      const mesh = this.city.threadMeshes[target.id];
-      if (target.kind === 'barrel') mesh.userData.kick = 1;
+      if (target.kind === 'barrel') this.city.threadMeshes[target.id].userData.kick = 1;
     };
     this.reticleMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false });
     this.reticle = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.4, 32).rotateX(-Math.PI / 2), this.reticleMat);
@@ -112,6 +113,8 @@ export class View {
       fx.add(mark);
       return { target: t, mark };
     });
+    this.bankEntry = this.city.buildings.find((b) => b.kind === 'bank');
+    this.alarmRed = new THREE.Color(0xff3a2a);
     this.raycaster = new THREE.Raycaster();
     this.ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
@@ -131,9 +134,14 @@ export class View {
     this.ao.updateGtaoMaterial({ radius: 0.7, distanceExponent: 1.4, thickness: 1.2, scale: 1.25, samples: 8 });
     this.ao.blendIntensity = 1;
     const renderAo = this.ao.render.bind(this.ao);
+    // The pass sees every object as solid, so leave out the effects and any building that is
+    // faded out (otherwise the bank's invisible roof would shade the room below it).
     this.ao.render = (...args) => {
       fx.visible = false;
+      const hidden = this.city.buildings.filter((b) => b.opacity < 0.5 && b.group.visible);
+      for (const b of hidden) b.group.visible = false;
       renderAo(...args);
+      for (const b of hidden) b.group.visible = true;
       fx.visible = true;
     };
     this.composer.addPass(this.ao);
@@ -144,6 +152,8 @@ export class View {
     this.composer.addPass(new OutputPass());
 
     this.time = 0;
+    this.alarmMix = 0; // eases to 1 while the alarm rings; lanterns redden with it
+    this.inside = false;
     this.quality = 0; // 0 = everything on; rises if the computer cannot keep up
     this.slow = 0;
     this.settle = 0;
@@ -207,21 +217,30 @@ export class View {
     this.moon.position.set(mx - 16, 30, mz + 18);
     this.moon.target.position.set(mx, 0, mz);
 
+    this.inside = game.map.inBank(Math.floor(game.player.x / TILE), Math.floor(game.player.y / TILE));
     this.playerFigure.update(dt, game.player, time);
-    game.guards.forEach((g, i) => this.guardFigures[i].update(dt, g, time));
+    game.guards.forEach((g, i) => {
+      const f = this.guardFigures[i];
+      f.near = Math.hypot(g.x * S - this.target.x, g.y * S - this.target.z) < 22;
+      f.update(dt, g, time);
+    });
+    this.city.bank.update(dt, time, game);
     this.updateSpells(dt, time);
     this.blink.update(dt);
     this.rain.update(time, this.target);
+    this.alarmMix += ((game.job.alarm ? 1 : 0) - this.alarmMix) * Math.min(1, dt * 2);
     // How many screen pixels one world unit covers at a distance of one unit; sizes the point effects.
     const pixelsPerUnit = this.renderer.domElement.height / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
     this.splashes.update(time, this.target, pixelsPerUnit);
-    this.motes.update(time, pixelsPerUnit);
+    this.motes.update(time, pixelsPerUnit, this.bankEntry.opacity < 0.5);
     this.grade.uniforms.uTime.value = time % 100;
     this.city.update(time);
     this.updateLamps(time);
     this.fadeBuildings(dt, px, pz);
 
-    this.goal.visible = this.goalRing.visible = !game.reachedGoal;
+    // The goal marker appears over the hideout once you carry the core.
+    this.goal.visible = this.goalRing.visible = game.job.core && !game.job.done;
+    this.goalRing.position.set(game.goal.x * S, 0.04, game.goal.y * S);
     this.goal.position.set(game.goal.x * S, 1.5 + Math.sin(time * 2) * 0.12, game.goal.y * S);
     this.goal.rotation.y = time * 1.5;
     this.goalRing.rotation.y = -time * 0.8;
@@ -242,7 +261,9 @@ export class View {
   }
 
   targetPosition(target) {
-    return new THREE.Vector3(target.x * S, target.kind === 'lever' ? 1.75 : 0.9, target.y * S);
+    const heights = { lever: 1.75, barrel: 0.9, vent: 0.6, key: 1.0, ledger: 1.0, purse: 0.35, core: 1.45 };
+    const kind = target.kind === 'item' ? target.item.kind : target.kind;
+    return new THREE.Vector3(target.x * S, heights[kind] ?? 0.9, target.y * S);
   }
 
   updateSpells(dt, time) {
@@ -262,6 +283,7 @@ export class View {
     for (const { target, mark } of this.marks) {
       const p = this.targetPosition(target);
       const hot = aimed.target === target;
+      mark.visible = target.active !== false;
       mark.position.set(p.x, p.y + 0.45 + Math.sin(time * 2.5 + p.x) * 0.05, p.z);
       mark.rotation.y = time * 1.6;
       mark.scale.setScalar(hot ? 1.9 : 1);
@@ -285,8 +307,9 @@ export class View {
 
   // Real light is expensive, so only the lanterns nearest the view cast it.
   // Each one dims smoothly as it nears the cut-off, so they never pop on or off.
+  // Indoors and outdoors have separate sets: lamps inside the bank only light it while you are in it.
   updateLamps(time) {
-    const lamps = this.city.lamps;
+    const lamps = this.city.lamps.filter((p) => !!p.inside === this.inside);
     const t = this.target;
     for (const p of lamps) p.dist = Math.hypot(p.x - t.x, p.z - (t.z - 1));
     const sorted = [...lamps].sort((a, b) => a.dist - b.dist);
@@ -301,7 +324,12 @@ export class View {
       const flicker = 1 + Math.sin(time * 13 + p.x * 3.1) * 0.04 + Math.sin(time * 7.7 + p.z) * 0.04;
       light.position.set(p.x, p.y - 0.1, p.z + 0.05);
       light.intensity = 16 * fade * flicker;
+      // When the alarm rings, the lanterns turn red.
+      light.color.setHex(p.color || 0xffb060).lerp(this.alarmRed, this.alarmMix * (0.75 + 0.25 * Math.sin(time * 8)));
     });
+    // The bank's dome light shines down through the roof only when the roof is shown.
+    for (const b of this.city.buildings) for (const l of b.lights) l.light.intensity = l.intensity * b.opacity;
+    this.city.bank.group.visible = this.bankEntry.opacity < 0.99;
   }
 
   // If a building stands between the camera and the player, fade it so the player stays visible.
@@ -310,7 +338,8 @@ export class View {
     const d = this.ray.d.set(px, 0.9, pz).sub(o);
     for (const b of this.city.buildings) {
       const hit = rayHitsBox(o, d, b.box);
-      const want = hit ? 0.16 : 1;
+      // Inside the bank, its shell disappears entirely so you can see the rooms.
+      const want = b === this.bankEntry && this.inside ? 0 : hit ? 0.16 : 1;
       if (Math.abs(b.opacity - want) < 0.005) continue;
       b.opacity += (want - b.opacity) * Math.min(1, dt * 9);
       const see = b.opacity < 0.99;

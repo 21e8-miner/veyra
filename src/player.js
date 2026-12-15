@@ -36,8 +36,8 @@ export class Player {
       this.face = { x: dx, y: dy };
       const step = (this.sneaking ? SNEAK : RUN) * dt;
       // Move on each axis separately so the player slides along walls.
-      if (this.map.boxFree(this.x + dx * step, this.y, HALF_W, HALF_H)) this.x += dx * step;
-      if (this.map.boxFree(this.x, this.y + dy * step, HALF_W, HALF_H)) this.y += dy * step;
+      if (this.map.boxFree(this.x + dx * step, this.y, HALF_W, HALF_H, true)) this.x += dx * step;
+      if (this.map.boxFree(this.x, this.y + dy * step, HALF_W, HALF_H, true)) this.y += dy * step;
     }
 
     if (input.blink) this.blink();
@@ -60,8 +60,8 @@ export class Player {
       const px = this.x + this.face.x * d;
       const py = this.y + this.face.y * d;
       const t = this.map.tileAtPx(px, py);
-      if (t === T.WALL || t === T.GATE) break;
-      if (this.map.boxFree(px, py, HALF_W, HALF_H)) best = { x: px, y: py, d };
+      if (t === T.WALL || t === T.GATE || t === T.DOOR) break;
+      if (this.map.boxFree(px, py, HALF_W, HALF_H, true)) best = { x: px, y: py, d };
     }
     if (!best || best.d < BLINK_MIN) return false;
     const from = { x: this.x, y: this.y };

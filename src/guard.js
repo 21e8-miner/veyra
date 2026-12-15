@@ -8,7 +8,6 @@ const HEARING = 9 * TILE; // how far away a guard notices an Echo
 const WARY_FOR = 18; // seconds a guard ignores further Echoes after falling for one
 const STUN_FOR = 3;
 export const CONE_RAYS = 24;
-export const SIGHT = { range: RANGE, halfCone: HALF_CONE };
 
 // Bring an angle into the range -PI..PI.
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -24,12 +23,24 @@ const centre = (t) => t * TILE + TILE / 2;
 // A watchman. States: patrol -> investigate -> search -> return -> patrol,
 // with pursue reachable from any of them once the detection meter fills,
 // and stunned for a few seconds if tripped.
-// A guard with one waypoint and a `post` stands sentry there, facing `post.facing`.
+//
+// Options:
+//   post      a guard with one waypoint and a post stands sentry there, facing post.facing
+//   kind      'watchman' (lantern, street patrols) or 'warden' (lumen lamp, bank interior)
+//   range     how far they see, in map pixels
+//   halfCone  half the width of their sight, in radians
+//   fill      how fast they notice you, relative to a watchman
+//   leash     a tile rectangle { x0, y0, x1, y1 } they will not chase or wander outside
 export class Guard {
-  constructor(map, waypoints, post = null) {
+  constructor(map, waypoints, opts = {}) {
     this.map = map;
     this.waypoints = waypoints;
-    this.post = post;
+    this.post = opts.post || null;
+    this.kind = opts.kind || 'watchman';
+    this.range = opts.range || RANGE;
+    this.halfCone = opts.halfCone || HALF_CONE;
+    this.fill = opts.fill || 1;
+    this.leash = opts.leash || null;
     this.onCatch = null; // set by the game
     this.reset();
   }
@@ -50,6 +61,14 @@ export class Guard {
     this.repath = 0;
     this.lastKnown = null;
     this.dist = Infinity;
+  }
+
+  inLeash(x, y) {
+    const l = this.leash;
+    if (!l) return true;
+    const tx = toTile(x);
+    const ty = toTile(y);
+    return tx >= l.x0 && tx < l.x1 && ty >= l.y0 && ty < l.y1;
   }
 
   setState(state) {
@@ -90,10 +109,10 @@ export class Guard {
     const dx = player.x - this.x;
     const dy = player.y - this.y;
     this.dist = Math.hypot(dx, dy);
-    if (this.dist > RANGE) return false;
+    if (this.dist > this.range) return false;
     if (this.dist > 12) {
       const off = Math.abs(wrap(Math.atan2(dy, dx) - this.facing));
-      if (off > HALF_CONE) return false;
+      if (off > this.halfCone) return false;
     }
     return this.map.lineOfSight(this.x, this.y, player.x, player.y);
   }
@@ -103,6 +122,7 @@ export class Guard {
   // Returns 'lured', 'wary', or null if the guard did not react.
   hear(x, y) {
     if (!['patrol', 'return', 'search'].includes(this.state)) return null;
+    if (!this.inLeash(x, y)) return null;
     if (Math.hypot(x - this.x, y - this.y) > HEARING) return null;
     if (this.clock < this.waryUntil) {
       this.want = Math.atan2(y - this.y, x - this.x);
@@ -114,6 +134,24 @@ export class Guard {
     this.setState('investigate');
     this.repath = 0;
     return 'lured';
+  }
+
+  // An alarm sent this guard to look at (x, y). Unlike an Echo, they always go.
+  respond(x, y) {
+    if (this.state === 'pursue' || this.state === 'stunned' || !this.inLeash(x, y)) return;
+    this.lastKnown = { x, y };
+    this.setState('investigate');
+    this.repath = 0;
+  }
+
+  // An alarm told this guard exactly where the player is: give chase.
+  alert(player) {
+    if (this.state === 'stunned' || !this.inLeash(player.x, player.y)) return;
+    this.lastKnown = { x: player.x, y: player.y };
+    this.meter = 1;
+    this.unseen = 0;
+    this.setState('pursue');
+    this.repath = 0;
   }
 
   // Knocked off balance by a Threaded barrel: blind and still for a few seconds.
@@ -137,10 +175,10 @@ export class Guard {
     const seen = this.canSee(player);
     if (seen) {
       // Fills faster when the player is close or moving fast, slower when sneaking.
-      const nearness = 1.6 - this.dist / RANGE;
+      const nearness = 1.6 - this.dist / this.range;
       const motion = player.sneaking ? 0.5 : player.moving ? 1.2 : 0.8;
-      this.meter = Math.min(1, this.meter + nearness * motion * 0.6 * dt);
-      this.lastKnown = { x: player.x, y: player.y };
+      this.meter = Math.min(1, this.meter + nearness * motion * 0.6 * this.fill * dt);
+      if (this.inLeash(player.x, player.y)) this.lastKnown = { x: player.x, y: player.y };
       this.unseen = 0;
     } else {
       this.unseen += dt;
@@ -151,7 +189,7 @@ export class Guard {
       if (this.meter >= 1) {
         this.setState('pursue');
         this.repath = 0;
-      } else if (this.meter >= 0.5 && seen && this.state !== 'investigate') {
+      } else if (this.meter >= 0.5 && seen && this.state !== 'investigate' && this.lastKnown) {
         this.setState('investigate');
         this.repath = 0;
       }
@@ -185,6 +223,12 @@ export class Guard {
         break;
 
       case 'pursue': {
+        // A leashed guard gives up at the edge of their ground.
+        if (!this.inLeash(player.x, player.y)) {
+          this.meter = 0.6;
+          this.startSearch();
+          break;
+        }
         this.repath -= dt;
         if (this.repath <= 0) {
           const goal = seen ? player : this.lastKnown;
@@ -239,8 +283,8 @@ export class Guard {
         pts.push([this.x, this.y]);
         continue;
       }
-      const a = this.facing - HALF_CONE + (i / CONE_RAYS) * HALF_CONE * 2;
-      const r = this.map.rayLength(this.x, this.y, a, RANGE);
+      const a = this.facing - this.halfCone + (i / CONE_RAYS) * this.halfCone * 2;
+      const r = this.map.rayLength(this.x, this.y, a, this.range);
       pts.push([this.x + Math.cos(a) * r, this.y + Math.sin(a) * r]);
     }
     return pts;
