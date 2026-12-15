@@ -1,8 +1,8 @@
 # Veyra (working title)
 
-An original top-down pixel-art crime game about a thief who uses magic in a sprawling fantasy city.
+An original top-down 3D crime game about a thief who uses magic in a sprawling fantasy city.
 
-**Status:** early grey-box build in Phaser 3. Steps 1 to 3 of the [plan](docs/PLAN.md) are in: walking around a blocked-out Brassmarket, Blink, and one patrolling watchman. Placeholder art only.
+**Status:** early build. Steps 1 to 3 of the [plan](docs/PLAN.md) are in: walking around Brassmarket, Blink, and one patrolling watchman. The city is real-time 3D with lighting, shadows, rain and glow, all generated in code with three.js.
 
 **Play it:** https://21e8-miner.github.io/veyra/
 
@@ -14,7 +14,7 @@ The game is plain files with no build step. It needs a local web server because 
 python3 -m http.server 8123
 ```
 
-Then open http://localhost:8123 in a browser. Phaser loads from a CDN, so the first load needs an internet connection.
+Then open http://localhost:8123 in a browser. three.js loads from a CDN, so the first load needs an internet connection.
 
 ## Controls
 
@@ -28,13 +28,22 @@ Then open http://localhost:8123 in a browser. Phaser loads from a CDN, so the fi
 
 | File | What it holds |
 |---|---|
-| `index.html` | The page, and the Phaser script tag |
-| `src/main.js` | Game setup and whole-number pixel scaling |
-| `src/config.js` | View size, tile size, palette |
-| `src/map.js` | The Brassmarket grid, named places, line of sight, pathfinding |
+| `index.html` | The page, the interface layout, and the three.js import |
+| `src/main.js` | Starts everything and runs the frame loop |
+| `src/config.js` | Tile size and palette |
+| `src/game.js` | The game state and rules, with no drawing |
+| `src/map.js` | The Brassmarket grid, buildings, named places, line of sight, pathfinding |
 | `src/player.js` | Movement, sneaking, Blink and its charges |
-| `src/guard.js` | The watchman: sight cone, detection meter, five states |
-| `src/scenes/CityScene.js` | Draws the district, runs the loop, shows the interface |
+| `src/guard.js` | The watchman: sight, detection meter, five states |
+| `src/input.js` | Keyboard |
+| `src/hud.js` | The on-screen interface |
+| `src/render/view.js` | Camera, lights, glow and colour passes, building fade |
+| `src/render/city.js` | Builds the 3D district from the map |
+| `src/render/textures.js` | Paints every surface texture in code |
+| `src/render/actors.js` | The thief and watchman figures and the lantern beam |
+| `src/render/effects.js` | Rain and the Blink effect |
+
+The rules (`game`, `map`, `player`, `guard`) know nothing about how they are drawn, so the look can change without touching how the game plays.
 
 ## Pitch
 
@@ -76,9 +85,9 @@ Saved for later: the other three districts, vehicles and trams, the four-person 
 ## Documents
 
 - [docs/DESIGN.md](docs/DESIGN.md): world, systems, heist variation, heat and guard behavior
-- [docs/ART.md](docs/ART.md): camera, sprite sizes, palette, tile and object lists
+- [docs/ART.md](docs/ART.md): the look, camera, palette, lighting and how the visuals are made
 - [docs/PLAN.md](docs/PLAN.md): step-by-step plan for the first playable version
 
 ## Engine
 
-Phaser 3 in the browser, chosen so the game can be shared by link.
+three.js in the browser, so the game can be shared by link. It began as a Phaser pixel-art grey box and moved to 3D for the visuals.

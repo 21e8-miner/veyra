@@ -1,21 +1,29 @@
 # Art direction
 
+The game is real-time 3D, viewed from above. An earlier version of this document described pixel art; that direction was dropped.
+
+## The look
+
+A rain-soaked night city where warm light means people and shelter, and cool light means moon, stone and magic. Wet cobbles and puddles pick up every lantern. Light does the storytelling: a guard's lantern beam is literally what the guard can see, and it turns red when the chase starts.
+
 ## Camera
 
-Top-down with a three-quarter tilt: you see the floor plan and the front faces of walls, doors and stalls. The camera follows the player with a slight lead in the direction of movement.
+A perspective camera high to the south, looking down at about 58 degrees. It follows the player and leads slightly in the direction they face. About 21 tiles of street fit across a widescreen view.
 
-## Sizes
+Any building that comes between the camera and the player fades to see-through, so the player is never hidden.
 
-| Thing | Size |
+## Scale
+
+| Thing | Size in world units |
 |---|---|
-| Internal resolution | 480 × 270, scaled by whole numbers (×4 gives 1920 × 1080) |
-| Tile | 16 × 16 |
-| Player and people | 16 wide × 24 tall |
-| Visible area | 30 × 17 tiles |
-
-Whole-number scaling only, nearest-neighbor filtering, no sub-pixel camera movement.
+| One map tile | 1 |
+| A person | about 1.9 tall |
+| Ordinary buildings | 3 to 6.5 tall, plus the roof |
+| Clock tower | 13.5 |
 
 ## Palette
+
+The same palette as before, now used as light and material colours.
 
 | Role | Name | Hex |
 |---|---|---|
@@ -34,71 +42,42 @@ Whole-number scaling only, nearest-neighbor filtering, no sub-pixel camera movem
 
 Rules:
 
-- Most of the screen sits in the navy, slate and iron range.
-- Warm colors mean shelter, commerce and people.
-- Teal and cyan mean lumen and the player's magic, and nothing else.
-- Red and pink mean threat and alarm, and nothing else.
-- Color never carries meaning alone. Interactables also get a shape (a small diamond mark), threats get an icon and motion, alarms get a sound and a flashing lantern shape.
+- Warm light is lanterns, windows and stalls.
+- Teal is lumen and the player's magic, and nothing else: the bank's dome and conduits, the canal's faint glow, the spark at the player's hand, Blink.
+- Red is threat and alarm, and nothing else.
+- Colour never carries meaning alone. The guard's awareness icon changes shape (hollow eye, filled eye, diamond), and the interface repeats the state in words.
 
-## Pixel rules
+## How it is made
 
-- Build forms from clusters of at least 2 × 2. Avoid lone pixels except for highlights.
-- One light source direction for sprites: upper left, warm.
-- Three tones per material in most cases: shadow, base, light.
-- Dark outline on characters, none on floor tiles.
-- Texture is controlled: cobbles read as a pattern at a distance, not as noise.
+There are no image or model files. Everything is generated in code when the page loads.
+
+- **Surfaces:** cobbles, brick, stone, plaster, roof slates and wood are painted onto canvases, each with a matching height picture that becomes a normal map so flat surfaces catch light.
+- **Buildings:** boxes with hipped roofs, chimneys, doors and rows of windows, about half of them lit. Each building has its own tint and roof colour.
+- **Landmarks:** the clock tower with glowing faces, and the Bank of the Veil with a lumen band, a sign and a glowing glass dome.
+- **Figures:** the thief and the watchman are built from simple shapes and animated in code: walking legs, a bobbing body, a trailing scarf.
+
+## Lighting and effects
+
+- Moonlight with soft shadows.
+- Lanterns on buildings and stalls. The eight nearest the view cast real light and fade in and out smoothly as you move.
+- The watchman's lantern is a shadow-casting spotlight matched to the guard's sight range and angle.
+- Glow (bloom) on anything brighter than white: windows, lanterns, lumen.
+- Rain, drawn as a few thousand streaks moved on the graphics card.
+- Fog that fades distant streets into the night, and a row of dark towers beyond the district.
+- A final colour pass that cools the shadows, warms the highlights and darkens the corners.
 
 ## Player silhouette
 
-A long asymmetric coat with one high collar, a satchel on the left hip, and a thread of teal light at the right hand when a spell is ready. The silhouette should read at 16 × 24 from the coat shape alone.
-
-Animations for the first version: idle (2 frames), walk (4 frames × 4 directions), Blink (3 frames plus trail), cast (2 frames), crouch or hide (1 frame), stunned (2 frames).
+A long flared coat with a high collar, a rust scarf with a trailing end, a satchel on the left hip, and a teal spark at the right hand when a Blink charge is ready.
 
 ## Guard silhouettes
 
-- **Watchman:** broad cap, lantern held out front, long coat. The lantern is the readable part.
-- **Warden:** tall narrow helmet, lumen baton with a teal tip, squared shoulders.
+- **Watchman:** broad red coat, brass belt, flat cap, lantern held out in front.
+- **Warden (later):** tall narrow helmet, lumen baton with a teal tip, squared shoulders.
 
-## Street screen
+## Still to do
 
-```
-        HIGH DISTRICT: brass bridges and lit towers
-     ┌───────────┐               ┌─────────────┐
-     │ tenements │────bridge─────│ bank        │
-     └─────┬─────┘               └──────┬──────┘
-           │ tram wires / pipes          │
-  awnings  │             teal lumen glow │
-  ─────────┴──────────────┬──────────────┴────
-   [market]   [player]    │ canal     [watch]
-      crates   walking    │      patrol lantern
-  wet cobbles and puddles ┴───── tram tracks ──
-      dark alleys lead to doors, stairs, and roofs
-```
-
-## Chase screen
-
-```
-      rooftops ─────── jump gap ─────── fire escape
-         ↑                                 ↓
- [watch patrol] →→→  [PLAYER] →→→  narrow alley
-                           ✦ Blink
-  market crowd       knocked fruit crates
- ───────────── tram crossing ────────────────
-       watch whistles; lanterns turn red
-```
-
-During a chase: blocked routes show a barred-gate shape, hiding places show a small hood icon when close, climbable edges have a pale edge highlight, and pursuers off screen show as arrows at the screen edge.
-
-## Tile and object list (first version)
-
-**Ground:** wet cobble (3 variants), dry cobble, puddle (animated, reflects warm light), tram track, canal water (animated), quay stone, roof slate, roof plank walkway, interior wood, bank marble.
-
-**Walls and structure:** old stone, brick, bank facade, iron bridge rail, pipe run (straight, corner, valve), balcony, awning (3 colors), ladder, fire escape, vent grate, door (wood, service, bank), window (dark, lit).
-
-**Street objects:** market stall (3 kinds), crate, barrel, fruit cart, lamp post (lit, dimmed), tram wire pole, painted sign (shop, arcade, bank), bench, hiding barrel, laundry line.
-
-**Lumen objects:** conduit with teal glow, lumen lamp, vault lock, beam emitter, camera eye, alarm bell.
-
-**Interactable marks:** thread mark (small diamond), lock icon, loot glint.
-
-**Effects:** Blink trail, Echo ring, Thread line, smoke, detection eye (3 stages), alarm flash, rain.
+- Detailed character models and smoother animation.
+- People in the market, a tram, signs on shops.
+- Sound.
+- A lower-detail setting for slow computers and phones.

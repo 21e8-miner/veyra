@@ -1,21 +1,23 @@
-import { VIEW_W, VIEW_H } from './config.js';
-import { CityScene } from './scenes/CityScene.js';
+import { Game } from './game.js';
+import { Input } from './input.js';
+import { Hud } from './hud.js';
+import { View } from './render/view.js';
 
-// Whole-number scaling only, so every game pixel is the same size on screen.
-const zoom = () =>
-  Math.max(1, Math.floor(Math.min(window.innerWidth / VIEW_W, window.innerHeight / VIEW_H)));
+const game = new Game();
+const input = new Input();
+const view = new View(game, document.getElementById('view'));
+const hud = new Hud(game);
 
-const game = new Phaser.Game({
-  type: Phaser.AUTO,
-  parent: 'game',
-  width: VIEW_W,
-  height: VIEW_H,
-  pixelArt: true,
-  roundPixels: true,
-  backgroundColor: '#111827',
-  scale: { mode: Phaser.Scale.NONE, zoom: zoom() },
-  scene: [CityScene],
-});
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(now - last, 50) / 1000;
+  last = now;
+  game.update(dt, input.read());
+  view.render(dt);
+  hud.update();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
 
-window.addEventListener('resize', () => game.scale.setZoom(zoom()));
-window.game = game; // handy in the browser console while developing
+// Handy in the browser console while developing.
+window.veyra = { game, view, hud };

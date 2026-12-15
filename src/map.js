@@ -15,17 +15,19 @@ export const PLACES = {
     { x: 57, y: 25 },
     { x: 32, y: 25 },
   ],
-  labels: [
-    { x: 8, y: 37, text: 'HIDEOUT' },
-    { x: 45, y: 24, text: 'MARKET SQUARE' },
-    { x: 74, y: 8, text: 'BANK OF THE VEIL' },
-    { x: 45, y: 7, text: 'CLOCK ARCADE' },
-    { x: 14, y: 24.5, text: 'COIL LANE' },
-    { x: 76, y: 43, text: 'TRAM STOP' },
-  ],
 };
 
-// Grey-box Brassmarket: a 3 x 3 grid of blocks with streets and alleys between them.
+const REGIONS = [
+  { name: 'Market Square', x0: 30, x1: 59, y0: 18, y1: 31 },
+  { name: 'Coil Lane', x0: 1, x1: 25, y0: 24, y1: 25 },
+  { name: 'Clock Arcade', x0: 30, x1: 59, y0: 1, y1: 13 },
+  { name: 'Ledger Street', x0: 60, x1: 88, y0: 14, y1: 17 },
+  { name: 'Canal Steps', x0: 40, x1: 49, y0: 36, y1: 49 },
+  { name: 'Tram Stop', x0: 60, x1: 88, y0: 36, y1: 49 },
+  { name: 'Repair Yard', x0: 14, x1: 29, y0: 36, y1: 49 },
+];
+
+// Brassmarket: a 3 x 3 grid of blocks with streets and alleys between them.
 export class CityMap {
   constructor() {
     this.w = MAP_W;
@@ -42,39 +44,58 @@ export class CityMap {
 
   build() {
     const { GROUND, WALL, WATER, BRIDGE, CRATE, TRACK } = T;
+    this.buildings = []; // what the renderer turns into houses
+    this.props = []; // stalls and crate stacks
+    const B = (x, y, w, h, kind, height) => {
+      this.rect(x, y, w, h, WALL);
+      this.buildings.push({ x, y, w, h, kind, height });
+    };
+    const P = (x, y, w, h, kind) => {
+      this.rect(x, y, w, h, CRATE);
+      this.props.push({ x, y, w, h, kind });
+    };
+
     this.rect(0, 0, MAP_W, MAP_H, WALL);
     this.rect(1, 1, MAP_W - 2, MAP_H - 2, GROUND);
 
     // Top row: tenements (split by an alley), clock arcade (with a passage), bank.
-    this.rect(2, 2, 11, 12, WALL);
-    this.rect(15, 2, 11, 12, WALL);
-    this.rect(30, 2, 13, 10, WALL);
-    this.rect(47, 2, 13, 10, WALL);
-    this.rect(64, 2, 21, 12, WALL);
+    B(2, 2, 11, 12, 'tenementA', 5.6);
+    B(15, 2, 11, 12, 'tenementB', 6.4);
+    B(30, 2, 13, 10, 'arcadeTower', 4.6);
+    B(47, 2, 13, 10, 'arcade', 4.6);
+    B(64, 2, 21, 12, 'bank', 6);
 
     // Middle row: Coil Lane shops, the open market square, the watch post block.
-    this.rect(2, 18, 24, 6, WALL);
-    this.rect(2, 26, 24, 6, WALL);
-    this.rect(64, 18, 14, 14, WALL);
-    this.rect(80, 18, 8, 14, WALL);
+    B(2, 18, 24, 6, 'shopA', 3.8);
+    B(2, 26, 24, 6, 'shopB', 4.2);
+    B(64, 18, 14, 14, 'watch', 4.6);
+    B(80, 18, 8, 14, 'house', 4);
     for (const sy of [21, 27]) {
-      for (const sx of [34, 42, 50]) this.rect(sx, sy, 4, 2, CRATE);
+      for (const sx of [34, 42, 50]) P(sx, sy, 4, 2, 'stall');
     }
 
     // Bottom row: hideout and repair yard, canal with a bridge, tram stop.
-    this.rect(2, 38, 12, 9, WALL);
-    this.rect(16, 38, 2, 2, CRATE);
-    this.rect(20, 44, 3, 2, CRATE);
-    this.rect(22, 39, 2, 1, CRATE);
-    this.rect(30, 38, 10, 9, WALL);
-    this.rect(50, 38, 9, 9, WALL);
+    B(2, 38, 12, 9, 'hideout', 3.6);
+    P(16, 38, 2, 2, 'crates');
+    P(20, 44, 3, 2, 'crates');
+    P(22, 39, 2, 1, 'crates');
+    B(30, 38, 10, 9, 'warehouseA', 4.2);
+    B(50, 38, 9, 9, 'warehouseB', 4.6);
     this.rect(42, 36, 6, 14, WATER);
     this.rect(42, 41, 6, 2, BRIDGE);
     // Two quay stones narrow the canal to three tiles: a gap Blink can cross.
     this.rect(42, 46, 1, 2, GROUND);
     this.rect(46, 46, 2, 2, GROUND);
-    this.rect(64, 38, 10, 4, WALL);
+    B(64, 38, 10, 4, 'tramstop', 3);
     this.rect(64, 44, 24, 2, TRACK);
+  }
+
+  // The name shown in the interface for where the player is standing.
+  regionAt(tx, ty) {
+    for (const r of REGIONS) {
+      if (tx >= r.x0 && tx <= r.x1 && ty >= r.y0 && ty <= r.y1) return r.name;
+    }
+    return 'Brassmarket';
   }
 
   tile(tx, ty) {

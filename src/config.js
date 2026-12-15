@@ -1,6 +1,5 @@
-// Shared constants. Sizes are in game pixels (the 480 x 270 view), not screen pixels.
-export const VIEW_W = 480;
-export const VIEW_H = 270;
+// Game rules work in "map pixels": 16 to a tile. The 3D view divides by TILE,
+// so one tile is one unit in the world and a person is about 1.6 units tall.
 export const TILE = 16;
 
 // The palette from docs/ART.md.

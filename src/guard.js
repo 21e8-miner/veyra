@@ -1,10 +1,19 @@
-import { PAL, TILE } from './config.js';
+import { TILE } from './config.js';
 
 const SPEED = { patrol: 30, investigate: 42, pursue: 64, return: 36 };
 const RANGE = 7 * TILE; // how far the guard can see
 const HALF_CONE = 0.6; // half the sight cone's width, in radians
 const CATCH_DIST = 10;
-const CONE_RAYS = 20;
+export const CONE_RAYS = 24;
+export const SIGHT = { range: RANGE, halfCone: HALF_CONE };
+
+// Bring an angle into the range -PI..PI.
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+// Turn from one angle toward another by at most `step`.
+const rotateTo = (from, to, step) => {
+  const diff = wrap(to - from);
+  return Math.abs(diff) <= step ? to : from + Math.sign(diff) * step;
+};
 
 const toTile = (px) => Math.floor(px / TILE);
 const centre = (t) => t * TILE + TILE / 2;
@@ -12,14 +21,10 @@ const centre = (t) => t * TILE + TILE / 2;
 // A watchman. States: patrol -> investigate -> search -> return -> patrol,
 // with pursue reachable from any of them once the detection meter fills.
 export class Guard {
-  constructor(scene, map, waypoints) {
-    this.scene = scene;
+  constructor(map, waypoints) {
     this.map = map;
     this.waypoints = waypoints;
-    this.cone = scene.add.graphics().setDepth(5);
-    this.body = scene.add.rectangle(0, 0, 8, 12, PAL.brick).setDepth(10);
-    this.lantern = scene.add.rectangle(0, 0, 3, 3, PAL.gold).setDepth(11);
-    this.eye = scene.add.graphics().setDepth(12);
+    this.onCatch = null; // set by the game
     this.reset();
   }
 
@@ -36,7 +41,7 @@ export class Guard {
     this.unseen = 0;
     this.repath = 0;
     this.lastKnown = null;
-    this.draw();
+    this.dist = Infinity;
   }
 
   setState(state) {
@@ -79,7 +84,7 @@ export class Guard {
     this.dist = Math.hypot(dx, dy);
     if (this.dist > RANGE) return false;
     if (this.dist > 12) {
-      const off = Math.abs(Phaser.Math.Angle.Wrap(Math.atan2(dy, dx) - this.facing));
+      const off = Math.abs(wrap(Math.atan2(dy, dx) - this.facing));
       if (off > HALF_CONE) return false;
     }
     return this.map.lineOfSight(this.x, this.y, player.x, player.y);
@@ -155,7 +160,7 @@ export class Guard {
         }
         if (seen) this.want = Math.atan2(player.y - this.y, player.x - this.x);
         if (seen && this.dist < CATCH_DIST) {
-          this.scene.onCaught();
+          if (this.onCatch) this.onCatch();
           return;
         }
         if (!seen && (this.unseen > 3 || arrived)) {
@@ -170,8 +175,7 @@ export class Guard {
         break;
     }
 
-    this.facing = Phaser.Math.Angle.RotateTo(this.facing, Phaser.Math.Angle.Wrap(this.want), 4 * dt);
-    this.draw();
+    this.facing = rotateTo(wrap(this.facing), wrap(this.want), 4 * dt);
   }
 
   startSearch() {
@@ -180,52 +184,15 @@ export class Guard {
     this.path = [];
   }
 
-  draw() {
-    const x = Math.round(this.x);
-    const y = Math.round(this.y);
-    this.body.setPosition(x, y - 5);
-    this.lantern.setPosition(x + Math.round(Math.cos(this.facing) * 6), y - 4 + Math.round(Math.sin(this.facing) * 6));
-
-    // Sight cone, clipped by walls and crates so the player can read what is covered.
-    const pursuing = this.state === 'pursue';
-    const cone = this.cone;
-    cone.clear();
-    cone.fillStyle(pursuing ? PAL.rust : PAL.gold, pursuing ? 0.22 : 0.14);
-    cone.beginPath();
-    cone.moveTo(this.x, this.y);
+  // The edge of what the guard can see right now, as map-pixel points.
+  // The first point is the guard; the rest fan out and stop at walls and crates.
+  conePoints() {
+    const pts = [[this.x, this.y]];
     for (let i = 0; i <= CONE_RAYS; i++) {
       const a = this.facing - HALF_CONE + (i / CONE_RAYS) * HALF_CONE * 2;
       const r = this.map.rayLength(this.x, this.y, a, RANGE);
-      cone.lineTo(this.x + Math.cos(a) * r, this.y + Math.sin(a) * r);
+      pts.push([this.x + Math.cos(a) * r, this.y + Math.sin(a) * r]);
     }
-    cone.closePath();
-    cone.fillPath();
-
-    // Awareness icon. Its shape changes as well as its colour:
-    // hollow eye (noticing), filled eye (investigating), red diamond with a bar (pursuing).
-    const eye = this.eye;
-    const ey = y - 18;
-    eye.clear();
-    if (pursuing) {
-      eye.fillStyle(PAL.rust, 1);
-      eye.fillTriangle(x - 5, ey, x, ey - 6, x + 5, ey);
-      eye.fillTriangle(x - 5, ey, x, ey + 6, x + 5, ey);
-      eye.fillStyle(0xffffff, 1);
-      eye.fillRect(x - 1, ey - 3, 2, 4);
-      eye.fillRect(x - 1, ey + 2, 2, 1);
-    } else if (this.meter > 0.02 || this.state !== 'patrol') {
-      const alert = this.meter >= 0.5 || this.state === 'investigate' || this.state === 'search';
-      if (alert) {
-        eye.fillStyle(PAL.gold, 1);
-        eye.fillEllipse(x, ey, 12, 7);
-        eye.fillStyle(PAL.ink, 1);
-        eye.fillCircle(x, ey, 2);
-      } else {
-        eye.lineStyle(1, PAL.gold, 1);
-        eye.strokeEllipse(x, ey, 12, 7);
-        eye.fillStyle(PAL.gold, 1);
-        eye.fillCircle(x, ey, 1 + this.meter * 3);
-      }
-    }
+    return pts;
   }
 }

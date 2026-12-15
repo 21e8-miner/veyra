@@ -5,14 +5,64 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Veyra</title>
   <style>
-    html, body { margin: 0; height: 100%; background: #111827; }
-    body { display: flex; align-items: center; justify-content: center; overflow: hidden; }
-    canvas { image-rendering: pixelated; display: block; }
+    html, body { margin: 0; height: 100%; background: #070b14; overflow: hidden; }
+    #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+    #hud {
+      position: fixed; inset: 0; pointer-events: none; color: #f2cc77;
+      font-family: "Iowan Old Style", Palatino, "Palatino Linotype", Georgia, serif;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9), 0 0 14px rgba(0, 0, 0, 0.7);
+    }
+    #hud > div { position: absolute; }
+    #top-left { top: 26px; left: 32px; max-width: 46vw; }
+    #region { font-size: 30px; letter-spacing: 0.14em; text-transform: uppercase; font-variant: small-caps; }
+    #objective { margin-top: 6px; font-size: 16px; color: #d8dde6; letter-spacing: 0.02em; }
+    #objective::before { content: "◆"; color: #d9a441; margin-right: 8px; font-size: 11px; vertical-align: 2px; }
+    #top-right { top: 30px; right: 32px; text-align: right; }
+    #top-right small { display: block; font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase; color: #8a96a8; }
+    #watch { font-size: 18px; letter-spacing: 0.04em; }
+    #watch::before { content: "○ "; }
+    #watch[data-state="investigate"]::before, #watch[data-state="search"]::before { content: "◉ "; }
+    #watch[data-state="pursue"] { color: #ff7a6a; }
+    #watch[data-state="pursue"]::before { content: "◆ "; }
+    #bottom-left { bottom: 30px; left: 32px; }
+    #bottom-left small { display: block; margin-bottom: 12px; font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase; color: #8a96a8; }
+    #charges { display: flex; gap: 16px; padding-left: 6px; }
+    #charges i {
+      width: 15px; height: 15px; transform: rotate(45deg); box-sizing: border-box;
+      border: 2px solid #37d6c0; opacity: 0.55; transition: all 0.25s;
+    }
+    #charges i.full { background: #37d6c0; opacity: 1; box-shadow: 0 0 14px #37d6c0, 0 0 3px #a0fff0 inset; }
+    #help { bottom: 30px; right: 32px; font-size: 13px; color: #8a96a8; letter-spacing: 0.04em; }
+    #help b { color: #d8dde6; font-weight: normal; border: 1px solid #56627a; border-radius: 3px; padding: 1px 6px; margin: 0 3px 0 12px; background: rgba(7, 11, 20, 0.5); }
+    #message {
+      top: 22%; left: 50%; transform: translateX(-50%); font-size: 22px; letter-spacing: 0.06em; white-space: nowrap;
+      padding: 12px 26px; background: rgba(7, 11, 20, 0.78); border-top: 1px solid #d9a441; border-bottom: 1px solid #d9a441;
+      opacity: 0; transition: opacity 0.4s;
+    }
+    #message.on { opacity: 1; }
+    #flash { inset: 0; background: #c94f4f; opacity: 0; }
+    #flash.on { animation: flash 0.7s ease-out; }
+    @keyframes flash { from { opacity: 0.7; } to { opacity: 0; } }
   </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
-  <div id="game"></div>
-  <script src="https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.min.js"></script>
+  <canvas id="view"></canvas>
+  <div id="hud">
+    <div id="flash"></div>
+    <div id="top-left"><div id="region"></div><div id="objective"></div></div>
+    <div id="top-right"><small>City watch</small><div id="watch"></div></div>
+    <div id="bottom-left"><small>Lumen</small><div id="charges"></div></div>
+    <div id="help"><b>WASD</b>move <b>Shift</b>sneak <b>Space</b>Blink</div>
+    <div id="message"></div>
+  </div>
   <script type="module" src="src/main.js"></script>
 </body>
 </html>
