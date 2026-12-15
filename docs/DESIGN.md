@@ -64,6 +64,11 @@ Spells use charges that refill slowly, or instantly at the hideout. Three charge
 | Echo | Make a sound at a spot within sight | Guards investigate once, then grow wary of repeats for a while | Pull a patrol off a door, turn a crowd's heads |
 | Thread | Link two eligible objects for a moment | Only objects with a thread mark. Short range. | Pull a lever from afar, drag a key off a hook, trip a pursuer with a crate |
 
+As built so far:
+
+- **Echo** reaches 10 tiles and needs a clear line of sight to the spot. Guards within 9 tiles walk over, search for four seconds and go back. A guard who fell for one ignores more for 18 seconds and only glances that way.
+- **Thread** reaches 7 tiles and needs a clear line of sight, which gate bars do not block. A lever works its gate. A barrel trips any guard within about two tiles of it, stunning them for three seconds.
+
 Later: Gloom (darken nearby lights), Jinx (disrupt a lumen device with a random side effect).
 
 ## Gadgets

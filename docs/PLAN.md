@@ -11,7 +11,7 @@ Each step ends with something you can play and judge.
 1. **Walking in a grey box.** (done) Player moves in eight directions in a blocked-out Brassmarket, camera follows. *Check: moving around feels good with no art at all.*
 2. **Blink.** (done) Dash through open space, stopped by walls, with a charge counter. *Check: crossing a gap is satisfying.*
 3. **One guard.** (done) Patrol route, sight cone, detection meter, and the five states. *Check: you can sneak past, get spotted, and lose him.*
-4. **Echo and Thread.** Sound lure and linked objects. *Check: you can pull the guard off a door and trip a lever from across the room.*
+4. **Echo and Thread.** (done) Sound lure and linked objects. *Check: you can pull the guard off a door and trip a lever from across the room.*
 5. **The bank, fixed layout.** Rooms, three entries, key, vault, cameras, alarm, loot. *Check: one full robbery works start to finish with nothing random.*
 6. **The escape.** Alarm triggers pursuit into the streets, hiding places, rooftop route, reaching the hideout ends the job. *Check: the getaway is the most exciting minute.*
 7. **Variation.** Draw guard routes, cameras, key, code, loot and one complication each attempt. *Check: three attempts in a row feel different and fair.*
@@ -21,7 +21,11 @@ Each step ends with something you can play and judge.
 11. **Art pass.** (started early: the district, lighting, rain and figures are in 3D) Detailed character models, market crowds, a tram, shop signs. See [ART.md](ART.md).
 12. **Sound pass.** Ambience, footsteps, spell cues, whistles, each with a visual signal.
 
-Not yet done from the first three steps: guards noticing the Blink trail, and light affecting detection.
+Not yet done from the first four steps:
+
+- Guards noticing the Blink trail, and light affecting detection.
+- Thread links you to one marked object. The design's fuller version, linking two objects to each other, is not built.
+- Echo has no audible sound yet, only its rings of light.
 
 Steps 1 to 6 prove whether the game is fun. If it is not fun there, fix it before going further.
 

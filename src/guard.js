@@ -4,6 +4,9 @@ const SPEED = { patrol: 30, investigate: 42, pursue: 64, return: 36 };
 const RANGE = 7 * TILE; // how far the guard can see
 const HALF_CONE = 0.6; // half the sight cone's width, in radians
 const CATCH_DIST = 10;
+const HEARING = 9 * TILE; // how far away a guard notices an Echo
+const WARY_FOR = 18; // seconds a guard ignores further Echoes after falling for one
+const STUN_FOR = 3;
 export const CONE_RAYS = 24;
 export const SIGHT = { range: RANGE, halfCone: HALF_CONE };
 
@@ -19,11 +22,14 @@ const toTile = (px) => Math.floor(px / TILE);
 const centre = (t) => t * TILE + TILE / 2;
 
 // A watchman. States: patrol -> investigate -> search -> return -> patrol,
-// with pursue reachable from any of them once the detection meter fills.
+// with pursue reachable from any of them once the detection meter fills,
+// and stunned for a few seconds if tripped.
+// A guard with one waypoint and a `post` stands sentry there, facing `post.facing`.
 export class Guard {
-  constructor(map, waypoints) {
+  constructor(map, waypoints, post = null) {
     this.map = map;
     this.waypoints = waypoints;
+    this.post = post;
     this.onCatch = null; // set by the game
     this.reset();
   }
@@ -31,12 +37,14 @@ export class Guard {
   reset() {
     this.x = centre(this.waypoints[0].x);
     this.y = centre(this.waypoints[0].y);
-    this.wp = 1;
+    this.wp = this.waypoints.length > 1 ? 1 : 0;
     this.state = 'patrol';
+    this.clock = 0;
+    this.waryUntil = 0;
     this.timer = 0;
     this.meter = 0; // 0 = unaware, 0.5 = investigates, 1 = pursues
-    this.facing = 0;
-    this.want = 0;
+    this.facing = this.post ? this.post.facing : 0;
+    this.want = this.facing;
     this.path = [];
     this.unseen = 0;
     this.repath = 0;
@@ -90,7 +98,42 @@ export class Guard {
     return this.map.lineOfSight(this.x, this.y, player.x, player.y);
   }
 
+  // An Echo went off at (x, y). A calm guard in earshot walks over to look.
+  // One who fell for an Echo recently only glances that way.
+  // Returns 'lured', 'wary', or null if the guard did not react.
+  hear(x, y) {
+    if (!['patrol', 'return', 'search'].includes(this.state)) return null;
+    if (Math.hypot(x - this.x, y - this.y) > HEARING) return null;
+    if (this.clock < this.waryUntil) {
+      this.want = Math.atan2(y - this.y, x - this.x);
+      if (this.state === 'search') this.searchBase = this.want;
+      return 'wary';
+    }
+    this.waryUntil = this.clock + WARY_FOR;
+    this.lastKnown = { x, y };
+    this.setState('investigate');
+    this.repath = 0;
+    return 'lured';
+  }
+
+  // Knocked off balance by a Threaded barrel: blind and still for a few seconds.
+  trip() {
+    this.setState('stunned');
+    this.path = [];
+    this.meter = 0;
+  }
+
   update(dt, player) {
+    this.clock += dt;
+    if (this.state === 'stunned') {
+      this.timer += dt;
+      this.dist = Math.hypot(player.x - this.x, player.y - this.y);
+      if (this.timer > STUN_FOR) {
+        this.meter = 0.4;
+        this.startSearch();
+      }
+      return;
+    }
     const seen = this.canSee(player);
     if (seen) {
       // Fills faster when the player is close or moving fast, slower when sneaking.
@@ -117,7 +160,10 @@ export class Guard {
     switch (this.state) {
       case 'patrol':
         if (!this.path.length) this.pathToWaypoint();
-        if (this.follow(SPEED.patrol, dt)) this.wp = (this.wp + 1) % this.waypoints.length;
+        if (this.follow(SPEED.patrol, dt)) {
+          if (this.post) this.want = this.post.facing + Math.sin(this.clock * 0.5) * 0.3; // a sentry scans a little
+          else this.wp = (this.wp + 1) % this.waypoints.length;
+        }
         break;
 
       case 'investigate':
@@ -189,6 +235,10 @@ export class Guard {
   conePoints() {
     const pts = [[this.x, this.y]];
     for (let i = 0; i <= CONE_RAYS; i++) {
+      if (this.state === 'stunned') {
+        pts.push([this.x, this.y]);
+        continue;
+      }
       const a = this.facing - HALF_CONE + (i / CONE_RAYS) * HALF_CONE * 2;
       const r = this.map.rayLength(this.x, this.y, a, RANGE);
       pts.push([this.x + Math.cos(a) * r, this.y + Math.sin(a) * r]);

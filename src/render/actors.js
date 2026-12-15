@@ -192,6 +192,7 @@ export class GuardFigure {
     this.phase = 0;
     this.last = null;
     this.walk = 0;
+    this.fall = 0; // eases to 1 while the guard is stunned and doubled over
     this.warm = new THREE.Color(0xffc46a);
     this.red = new THREE.Color(0xff4a3a);
   }
@@ -217,11 +218,15 @@ export class GuardFigure {
     this.arms[1].rotation.x = lift;
     this.lanternHolder.rotation.x = -lift + Math.sin(this.phase) * 0.12 * this.walk;
     this.body.position.y = Math.abs(Math.sin(this.phase)) * 0.035 * this.walk;
+    const stunned = guard.state === 'stunned';
+    this.fall += ((stunned ? 1 : 0) - this.fall) * Math.min(1, dt * 9);
+    this.body.rotation.x = this.fall * 1.1;
+    this.body.rotation.z = Math.sin(time * 14) * 0.06 * this.fall;
 
     const pursuing = guard.state === 'pursue';
     const colour = pursuing ? this.red : this.warm;
     this.beam.color.lerp(colour, Math.min(1, dt * 8));
-    this.beam.intensity = pursuing ? 130 : 90 + Math.sin(time * 11) * 4;
+    this.beam.intensity = (pursuing ? 130 : 90 + Math.sin(time * 11) * 4) * (1 - this.fall);
     this.beam.position.set(x + dirX * 0.75, 1.2, z + dirZ * 0.75);
     this.beam.target.position.set(x + dirX * 5, 0.25, z + dirZ * 5);
     this.lanternMat.color.setRGB(pursuing ? 3.2 : 3, pursuing ? 0.7 : 2.1, pursuing ? 0.5 : 0.9);

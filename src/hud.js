@@ -1,10 +1,14 @@
 // The interface is ordinary HTML laid over the 3D view, so text stays sharp at any size.
+// When guards are in different states, the interface shows the most urgent one.
+const URGENCY = ['pursue', 'investigate', 'search', 'return', 'stunned', 'patrol'];
+
 const WATCH_LABELS = {
   patrol: 'On patrol',
   investigate: 'Investigating',
   search: 'Searching',
   pursue: 'In pursuit',
   return: 'Returning to post',
+  stunned: 'Stunned',
 };
 
 export class Hud {
@@ -24,6 +28,7 @@ export class Hud {
       this.charges.appendChild(document.createElement('i'));
     }
     game.onMessage = (text) => this.say(text);
+    game.onFizzle = (reason) => this.say(reason, 900);
     game.onCaught = () => {
       this.flash.classList.remove('on');
       void this.flash.offsetWidth; // restart the animation
@@ -41,10 +46,11 @@ export class Hud {
     const g = this.game;
     this.set(this.region, 'region', g.region);
     this.set(this.objective, 'objective', g.objective);
-    this.set(this.watch, 'watch', WATCH_LABELS[g.guard.state]);
-    if (this.last.state !== g.guard.state) {
-      this.last.state = g.guard.state;
-      this.watch.dataset.state = g.guard.state;
+    const state = URGENCY.find((s) => g.guards.some((guard) => guard.state === s));
+    this.set(this.watch, 'watch', WATCH_LABELS[state]);
+    if (this.last.state !== state) {
+      this.last.state = state;
+      this.watch.dataset.state = state;
     }
     if (this.last.charges !== g.player.charges) {
       this.last.charges = g.player.charges;
@@ -52,10 +58,10 @@ export class Hud {
     }
   }
 
-  say(text) {
+  say(text, ms = 2600) {
     this.message.textContent = text;
     this.message.classList.add('on');
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.message.classList.remove('on'), 2600);
+    this.timer = setTimeout(() => this.message.classList.remove('on'), ms);
   }
 }

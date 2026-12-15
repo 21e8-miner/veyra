@@ -59,7 +59,8 @@ export class Player {
     for (let d = 2; d <= BLINK_RANGE; d += 2) {
       const px = this.x + this.face.x * d;
       const py = this.y + this.face.y * d;
-      if (this.map.tileAtPx(px, py) === T.WALL) break;
+      const t = this.map.tileAtPx(px, py);
+      if (t === T.WALL || t === T.GATE) break;
       if (this.map.boxFree(px, py, HALF_W, HALF_H)) best = { x: px, y: py, d };
     }
     if (!best || best.d < BLINK_MIN) return false;

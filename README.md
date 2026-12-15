@@ -2,7 +2,9 @@
 
 An original top-down 3D crime game about a thief who uses magic in a sprawling fantasy city.
 
-**Status:** early build. Steps 1 to 3 of the [plan](docs/PLAN.md) are in: walking around Brassmarket, Blink, and one patrolling watchman. The city is real-time 3D with lighting, shadows, rain and glow, all generated in code with three.js.
+**Status:** early build. Steps 1 to 4 of the [plan](docs/PLAN.md) are in: walking around Brassmarket, all three spells (Blink, Echo, Thread), a patrolling watchman and a sentry. The city is real-time 3D with lighting, shadows, rain and glow, all generated in code with three.js.
+
+The current goal: get into the bank's gated service yard. Lure the sentry away with Echo, then Thread the gate lever through the bars.
 
 **Play it:** https://21e8-miner.github.io/veyra/
 
@@ -23,6 +25,10 @@ Then open http://localhost:8123 in a browser. three.js loads from a CDN, so the 
 | Move | WASD or arrow keys |
 | Sneak (slower, harder to notice) | hold Shift |
 | Blink in the direction you face | Space |
+| Echo: make a sound where the mouse points, to lure guards | Left click, or E |
+| Thread: pull the marked object under the mouse | Right click, or Q |
+
+The three spells share three lumen charges, which refill one every four seconds. Things Thread can pull have a small teal diamond floating over them: the gate lever, and a barrel beside each market stall (yank one to trip a guard standing next to it).
 
 ## Where the code lives
 
@@ -31,17 +37,17 @@ Then open http://localhost:8123 in a browser. three.js loads from a CDN, so the 
 | `index.html` | The page, the interface layout, and the three.js import |
 | `src/main.js` | Starts everything and runs the frame loop |
 | `src/config.js` | Tile size and palette |
-| `src/game.js` | The game state and rules, with no drawing |
+| `src/game.js` | The game state and rules, including Echo and Thread, with no drawing |
 | `src/map.js` | The Brassmarket grid, buildings, named places, line of sight, pathfinding |
 | `src/player.js` | Movement, sneaking, Blink and its charges |
-| `src/guard.js` | The watchman: sight, detection meter, five states |
-| `src/input.js` | Keyboard |
+| `src/guard.js` | Guards: sight, hearing, detection meter, and their states |
+| `src/input.js` | Keyboard and mouse |
 | `src/hud.js` | The on-screen interface |
 | `src/render/view.js` | Camera, lights, glow and colour passes, building fade |
 | `src/render/city.js` | Builds the 3D district from the map |
 | `src/render/textures.js` | Paints every surface texture in code |
 | `src/render/actors.js` | The thief and watchman figures and the lantern beam |
-| `src/render/effects.js` | Rain and the Blink effect |
+| `src/render/effects.js` | Rain, splashes, lumen motes, and the Blink, Echo and Thread effects |
 
 The rules (`game`, `map`, `player`, `guard`) know nothing about how they are drawn, so the look can change without touching how the game plays.
 

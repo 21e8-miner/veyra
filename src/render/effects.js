@@ -228,3 +228,93 @@ export class Motes {
     this.uniforms.uScale.value = pixelsPerUnit;
   }
 }
+
+// Echo: rings of teal light spreading from where the sound lands, with a brief flash.
+// This is the visual signal that stands in for the sound itself.
+export class EchoEffect {
+  constructor(scene) {
+    this.scene = scene;
+    this.geo = new THREE.RingGeometry(0.92, 1, 48).rotateX(-Math.PI / 2);
+    this.live = [];
+    this.light = new THREE.PointLight(0x37d6c0, 0, 8, 2);
+    scene.add(this.light);
+    this.flash = 0;
+  }
+
+  play(point) {
+    for (let i = 0; i < 3; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0.5, 2.6, 2.3), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending,
+      });
+      const ring = new THREE.Mesh(this.geo, mat);
+      ring.position.set(point.x * S, 0.06, point.y * S);
+      this.scene.add(ring);
+      this.live.push({ ring, mat, age: -i * 0.22 });
+    }
+    this.light.position.set(point.x * S, 0.8, point.y * S);
+    this.flash = 1;
+  }
+
+  update(dt) {
+    for (let i = this.live.length - 1; i >= 0; i--) {
+      const e = this.live[i];
+      e.age += dt;
+      const f = e.age / 1.1;
+      if (f >= 1) {
+        this.scene.remove(e.ring);
+        e.mat.dispose();
+        this.live.splice(i, 1);
+      } else if (f > 0) {
+        e.mat.opacity = 0.9 * (1 - f);
+        e.ring.scale.setScalar(0.3 + f * 4.5);
+      }
+    }
+    this.flash = Math.max(0, this.flash - dt * 1.8);
+    this.light.intensity = this.flash * 30;
+  }
+}
+
+// Thread: a taut line of teal light from the caster's hand to the thing being pulled.
+// While aiming, a faint version shows what Thread would grab.
+export class ThreadEffect {
+  constructor(scene) {
+    const make = (opacity) => {
+      const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+      const mat = new THREE.LineBasicMaterial({
+        color: new THREE.Color(0.5, 2.8, 2.4), transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending,
+      });
+      const line = new THREE.Line(geo, mat);
+      line.frustumCulled = false;
+      line.visible = false;
+      scene.add(line);
+      return line;
+    };
+    this.preview = make(0.22);
+    this.snap = make(1);
+    this.life = 0;
+  }
+
+  set(line, from, to) {
+    const p = line.geometry.attributes.position;
+    p.setXYZ(0, from.x, from.y, from.z);
+    p.setXYZ(1, to.x, to.y, to.z);
+    p.needsUpdate = true;
+    line.visible = true;
+  }
+
+  aim(from, to) {
+    if (to) this.set(this.preview, from, to);
+    else this.preview.visible = false;
+  }
+
+  play(from, to) {
+    this.set(this.snap, from, to);
+    this.life = 1;
+  }
+
+  update(dt) {
+    this.life = Math.max(0, this.life - dt * 2.5);
+    this.snap.visible = this.life > 0;
+    this.snap.material.opacity = this.life;
+  }
+}

@@ -13,7 +13,9 @@ function frame(now) {
   view.adapt((now - last) / 1000);
   const dt = Math.min(now - last, 50) / 1000;
   last = now;
-  game.update(dt, input.read());
+  const wants = input.read();
+  wants.aim = view.pick(input.mouse);
+  game.update(dt, wants);
   view.render(dt);
   hud.update();
   requestAnimationFrame(frame);
@@ -21,4 +23,4 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // Handy in the browser console while developing.
-window.veyra = { game, view, hud };
+window.veyra = { game, view, hud, input };

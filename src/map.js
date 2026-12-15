@@ -3,11 +3,13 @@ import { TILE } from './config.js';
 export const MAP_W = 90;
 export const MAP_H = 51;
 
-export const T = { GROUND: 0, WALL: 1, WATER: 2, BRIDGE: 3, CRATE: 4, TRACK: 5 };
+export const T = { GROUND: 0, WALL: 1, WATER: 2, BRIDGE: 3, CRATE: 4, TRACK: 5, GATE: 6 };
 
 // Named places, in tile coordinates. Scenes read these instead of hard-coding numbers.
 export const PLACES = {
   playerStart: { x: 15, y: 42 },
+  goal: { x: 86, y: 6 }, // inside the bank's service yard
+  sentryPost: { x: 87, y: 15, facing: Math.PI }, // faces west along Ledger Street
   bankDoor: { x: 74, y: 14 },
   marketPatrol: [
     { x: 32, y: 19 },
@@ -21,6 +23,7 @@ const REGIONS = [
   { name: 'Market Square', x0: 30, x1: 59, y0: 18, y1: 31 },
   { name: 'Coil Lane', x0: 1, x1: 25, y0: 24, y1: 25 },
   { name: 'Clock Arcade', x0: 30, x1: 59, y0: 1, y1: 13 },
+  { name: 'Service Yard', x0: 85, x1: 88, y0: 1, y1: 13 },
   { name: 'Ledger Street', x0: 60, x1: 88, y0: 14, y1: 17 },
   { name: 'Canal Steps', x0: 40, x1: 49, y0: 36, y1: 49 },
   { name: 'Tram Stop', x0: 60, x1: 88, y0: 36, y1: 49 },
@@ -63,7 +66,7 @@ export class CityMap {
     B(15, 2, 11, 12, 'tenementB', 6.4);
     B(30, 2, 13, 10, 'arcadeTower', 4.6);
     B(47, 2, 13, 10, 'arcade', 4.6);
-    B(64, 2, 21, 12, 'bank', 6);
+    B(64, 1, 21, 13, 'bank', 6);
 
     // Middle row: Coil Lane shops, the open market square, the watch post block.
     B(2, 18, 24, 6, 'shopA', 3.8);
@@ -89,6 +92,25 @@ export class CityMap {
     B(64, 38, 10, 4, 'tramstop', 3);
     this.rect(64, 44, 24, 2, TRACK);
     P(79, 44, 7, 2, 'tram'); // parked on the rails
+
+    // The bank's service yard is shut by an iron gate. You can see and Thread through
+    // its bars, but not walk or Blink through. Its lever is inside, on the far wall.
+    this.gate = { x: 85, y: 13, w: 4, open: false };
+    this.rect(this.gate.x, this.gate.y, this.gate.w, 1, T.GATE);
+
+    // Things Thread can pull: the gate lever, and a loose barrel beside each market stall.
+    this.threadTargets = [{ id: 'lever', kind: 'lever', x: 88.6 * TILE, y: 10.5 * TILE }];
+    this.props.filter((p) => p.kind === 'stall').forEach((p, i) => {
+      p.side = i % 2 ? 1 : -1; // which end the vendor and barrel stand at
+      p.barrel = { x: p.x + p.w / 2 + p.side * (p.w / 2 - 0.5), y: p.y + p.h / 2 - 0.55 };
+      this.threadTargets.push({ id: 'barrel' + i, kind: 'barrel', x: p.barrel.x * TILE, y: p.barrel.y * TILE });
+    });
+  }
+
+  setGate(open) {
+    const g = this.gate;
+    g.open = open;
+    this.rect(g.x, g.y, g.w, 1, open ? T.GROUND : T.GATE);
   }
 
   // The name shown in the interface for where the player is standing.
@@ -138,11 +160,18 @@ export class CityMap {
     return max;
   }
 
-  lineOfSight(x0, y0, x1, y1) {
+  // Can (x0, y0) see (x1, y1)? With `toObject`, the tile the target sits in is ignored,
+  // so you can see a barrel that is itself standing on a blocked tile.
+  lineOfSight(x0, y0, x1, y1, toObject = false) {
     const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 4);
+    const tx = Math.floor(x1 / TILE);
+    const ty = Math.floor(y1 / TILE);
     for (let i = 1; i < n; i++) {
       const f = i / n;
-      if (this.blocksSightPx(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f)) return false;
+      const x = x0 + (x1 - x0) * f;
+      const y = y0 + (y1 - y0) * f;
+      if (toObject && Math.floor(x / TILE) === tx && Math.floor(y / TILE) === ty) continue;
+      if (this.blocksSightPx(x, y)) return false;
     }
     return true;
   }

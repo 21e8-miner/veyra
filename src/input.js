@@ -1,16 +1,32 @@
-// Keyboard state. read() returns what the player wants this frame.
+// Keyboard and mouse state. read() returns what the player wants this frame.
 export class Input {
-  constructor() {
+  constructor(target = window) {
     this.down = new Set();
-    this.blinkQueued = false;
+    this.queued = { blink: false, echo: false, thread: false };
+    this.mouse = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
     const used = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
     window.addEventListener('keydown', (e) => {
       if (used.has(e.code)) e.preventDefault();
-      if (e.code === 'Space' && !e.repeat) this.blinkQueued = true;
+      if (!e.repeat) {
+        if (e.code === 'Space') this.queued.blink = true;
+        if (e.code === 'KeyE') this.queued.echo = true;
+        if (e.code === 'KeyQ') this.queued.thread = true;
+      }
       this.down.add(e.code);
     });
     window.addEventListener('keyup', (e) => this.down.delete(e.code));
     window.addEventListener('blur', () => this.down.clear());
+    target.addEventListener('mousemove', (e) => {
+      this.mouse.x = e.clientX;
+      this.mouse.y = e.clientY;
+    });
+    target.addEventListener('mousedown', (e) => {
+      this.mouse.x = e.clientX;
+      this.mouse.y = e.clientY;
+      if (e.button === 0) this.queued.echo = true;
+      if (e.button === 2) this.queued.thread = true;
+    });
+    target.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
   read() {
@@ -20,9 +36,9 @@ export class Input {
       dx: (has('KeyD', 'ArrowRight') ? 1 : 0) - (has('KeyA', 'ArrowLeft') ? 1 : 0),
       dy: (has('KeyS', 'ArrowDown') ? 1 : 0) - (has('KeyW', 'ArrowUp') ? 1 : 0),
       sneak: has('ShiftLeft', 'ShiftRight'),
-      blink: this.blinkQueued,
+      ...this.queued,
     };
-    this.blinkQueued = false;
+    this.queued = { blink: false, echo: false, thread: false };
     return out;
   }
 }

@@ -9,7 +9,7 @@ import { TILE } from '../config.js';
 import { makeTextures } from './textures.js';
 import { buildCity } from './city.js';
 import { PlayerFigure, GuardFigure } from './actors.js';
-import { Rain, BlinkEffect, Splashes, Motes } from './effects.js';
+import { Rain, BlinkEffect, Splashes, Motes, EchoEffect, ThreadEffect } from './effects.js';
 
 const S = 1 / TILE;
 const NIGHT = 0x070b14;
@@ -79,7 +79,7 @@ export class View {
     }
 
     this.playerFigure = new PlayerFigure(scene);
-    this.guardFigure = new GuardFigure(scene, tex.icons, fx);
+    this.guardFigures = game.guards.map(() => new GuardFigure(scene, tex.icons, fx));
     this.rain = new Rain(fx);
     this.splashes = new Splashes(fx);
     this.blink = new BlinkEffect(fx);
@@ -91,6 +91,29 @@ export class View {
       ...this.city.grateSpots.map(([x, z]) => ({ x, z, w: 0.8, d: 0.8, count: 7, height: 2.2 })),
     ]);
     game.player.onBlink = (from, to) => this.blink.play(from, to);
+
+    // Echo and Thread: effects, the aiming ring under the cursor, and a diamond over each Thread target.
+    this.echo = new EchoEffect(fx);
+    this.thread = new ThreadEffect(fx);
+    game.onEcho = (point) => this.echo.play(point);
+    game.onThread = (target) => {
+      this.thread.play(this.handPosition(), this.targetPosition(target));
+      const mesh = this.city.threadMeshes[target.id];
+      if (target.kind === 'barrel') mesh.userData.kick = 1;
+    };
+    this.reticleMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false });
+    this.reticle = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.4, 32).rotateX(-Math.PI / 2), this.reticleMat);
+    fx.add(this.reticle);
+    this.tealBright = new THREE.Color(0.4, 2.4, 2.1);
+    this.tealDim = new THREE.Color(0.1, 0.5, 0.45);
+    this.grey = new THREE.Color(0.35, 0.38, 0.42);
+    this.marks = game.map.threadTargets.map((t) => {
+      const mark = new THREE.Mesh(new THREE.OctahedronGeometry(0.13), new THREE.MeshBasicMaterial({ color: this.tealBright.clone() }));
+      fx.add(mark);
+      return { target: t, mark };
+    });
+    this.raycaster = new THREE.Raycaster();
+    this.ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
     // The goal: a brass diamond turning above the bank door, with a ring on the ground.
     const brass = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.7, 0.6) });
@@ -185,7 +208,8 @@ export class View {
     this.moon.target.position.set(mx, 0, mz);
 
     this.playerFigure.update(dt, game.player, time);
-    this.guardFigure.update(dt, game.guard, time);
+    game.guards.forEach((g, i) => this.guardFigures[i].update(dt, g, time));
+    this.updateSpells(dt, time);
     this.blink.update(dt);
     this.rain.update(time, this.target);
     // How many screen pixels one world unit covers at a distance of one unit; sizes the point effects.
@@ -203,6 +227,60 @@ export class View {
     this.goalRing.rotation.y = -time * 0.8;
 
     this.composer.render(dt);
+  }
+
+  // Where the mouse points on the ground, in map pixels. The game uses it to aim Echo and Thread.
+  pick(mouse) {
+    const ndc = new THREE.Vector2((mouse.x / window.innerWidth) * 2 - 1, -(mouse.y / window.innerHeight) * 2 + 1);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const hit = this.raycaster.ray.intersectPlane(this.ground, new THREE.Vector3());
+    return hit ? { x: hit.x / S, y: hit.z / S } : null;
+  }
+
+  handPosition() {
+    return this.playerFigure.spark.getWorldPosition(new THREE.Vector3());
+  }
+
+  targetPosition(target) {
+    return new THREE.Vector3(target.x * S, target.kind === 'lever' ? 1.75 : 0.9, target.y * S);
+  }
+
+  updateSpells(dt, time) {
+    const game = this.game;
+    this.echo.update(dt);
+    this.thread.update(dt);
+
+    // The ring under the cursor is teal where Echo would work and grey where it would not.
+    const echo = game.echoCheck();
+    this.reticle.position.set(game.aim.x * S, 0.05, game.aim.y * S);
+    this.reticleMat.color.copy(echo.ok ? this.tealBright : this.grey);
+    this.reticle.scale.setScalar(echo.ok ? 1 + Math.sin(time * 6) * 0.06 : 0.8);
+
+    // Thread marks: small and steady normally, large when the cursor is on one,
+    // bright with a guide line only if it can actually be pulled from here.
+    const aimed = game.threadCheck();
+    for (const { target, mark } of this.marks) {
+      const p = this.targetPosition(target);
+      const hot = aimed.target === target;
+      mark.position.set(p.x, p.y + 0.45 + Math.sin(time * 2.5 + p.x) * 0.05, p.z);
+      mark.rotation.y = time * 1.6;
+      mark.scale.setScalar(hot ? 1.9 : 1);
+      mark.material.color.copy(hot && !aimed.ok ? this.tealDim : this.tealBright);
+    }
+    this.thread.aim(this.handPosition(), aimed.ok ? this.targetPosition(aimed.target) : null);
+
+    // The gate sinks into the ground when open; the lever swings over; a yanked barrel hops and spins.
+    const city = this.city;
+    const open = game.map.gate.open;
+    city.gate.position.y += ((open ? -2.75 : 0) - city.gate.position.y) * Math.min(1, dt * 5);
+    city.lever.rotation.z += ((open ? -0.7 : 0.7) - city.lever.rotation.z) * Math.min(1, dt * 10);
+    for (const id in city.threadMeshes) {
+      const mesh = city.threadMeshes[id];
+      if (!mesh.userData.kick) continue;
+      const k = (mesh.userData.kick = Math.max(0, mesh.userData.kick - dt * 1.7));
+      mesh.position.y = 0.4 + Math.sin((1 - k) * Math.PI) * 0.55;
+      mesh.rotation.x = (1 - k) * Math.PI * 2;
+    }
   }
 
   // Real light is expensive, so only the lanterns nearest the view cast it.

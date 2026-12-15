@@ -99,6 +99,7 @@ export function buildCity(scene, map, tex, fx) {
   const lamps = []; // where every lantern hangs; the view lights the nearest few
   const buildings = []; // kept so the view can fade any that hide the player
   const animated = [];
+  const threadMeshes = {}; // objects Thread can pull, by the id the map gives them
 
   const shadowed = (mesh, cast = true) => {
     mesh.castShadow = cast;
@@ -294,6 +295,48 @@ export function buildCity(scene, map, tex, fx) {
     }
   }
 
+  // ---- The service yard gate and its lever ----
+  const gate = new THREE.Group();
+  const lever = new THREE.Group();
+  {
+    const g = map.gate;
+    gate.position.set(g.x + g.w / 2, 0, g.y + 0.5);
+    const bars = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.035, 0.035, 2.6, 6), ironMat, g.w * 4);
+    const m = new THREE.Matrix4();
+    for (let i = 0; i < g.w * 4; i++) bars.setMatrixAt(i, m.makeTranslation(-g.w / 2 + 0.125 + i * 0.25, 1.3, 0));
+    bars.castShadow = true;
+    gate.add(bars);
+    for (const y of [0.25, 1.4, 2.55]) {
+      const rail = shadowed(new THREE.Mesh(new THREE.BoxGeometry(g.w, 0.09, 0.09), ironMat));
+      rail.position.y = y;
+      gate.add(rail);
+    }
+    scene.add(gate);
+    const post = shadowed(new THREE.Mesh(boxUV(0.5, 3, 0.7, 4), stoneMat));
+    post.position.set(g.x + g.w - 0.25 + 0.5, 1.5, g.y + 0.5);
+    scene.add(post);
+
+    const t = map.threadTargets.find((x) => x.kind === 'lever');
+    const lx = t.x / 16;
+    const lz = t.y / 16;
+    const stand = shadowed(new THREE.Mesh(boxUV(0.45, 1.3, 0.45, 4), stoneMat));
+    stand.position.set(lx + 0.15, 0.65, lz);
+    scene.add(stand);
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 0.5), brassMat);
+    plate.position.set(lx + 0.15, 1.34, lz);
+    scene.add(plate);
+    lever.position.set(lx + 0.15, 1.36, lz);
+    const arm = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.7, 8), ironMat));
+    arm.position.y = 0.35;
+    lever.add(arm);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 8), tealGlow);
+    knob.position.y = 0.72;
+    lever.add(knob);
+    lever.rotation.z = 0.7;
+    scene.add(lever);
+    threadMeshes.lever = lever;
+  }
+
   // ---- Buildings ----
   const windowGeo = new THREE.BoxGeometry(0.55, 0.85, 0.1);
   const m4 = new THREE.Matrix4();
@@ -460,6 +503,10 @@ export function buildCity(scene, map, tex, fx) {
         band.position.set(x, 4.6, z);
         group.add(band);
       }
+      // The service door, on the side wall inside the gated yard.
+      const side = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.7, 1), mats.trim);
+      side.position.set(b.w / 2 + 0.03, 0.85, PLACES.goal.y + 0.5 - group.position.z);
+      group.add(side);
       const signMat = new THREE.MeshBasicMaterial({ map: tex.sign('BANK OF THE VEIL') });
       mats.sign = signMat;
       const sign = new THREE.Mesh(new THREE.PlaneGeometry(8, 1), signMat);
@@ -529,7 +576,7 @@ export function buildCity(scene, map, tex, fx) {
       const cz = p.y + p.h / 2;
       if (p.kind === 'stall') {
         // The table and awning fill three tiles; the vendor stands in the fourth, in the open.
-        const side = stallIndex % 2 ? 1 : -1;
+        const side = p.side;
         const tw = p.w - 1.2;
         const tx = cx - side * 0.5;
         const table = shadowed(new THREE.Mesh(boxUV(tw, 0.95, p.h - 0.3, 2), woodMat));
@@ -559,8 +606,9 @@ export function buildCity(scene, map, tex, fx) {
         scene.add(vendor.group);
         animated.push(vendor.animate);
         const barrel = shadowed(new THREE.Mesh(barrelGeo, woodMat));
-        barrel.position.set(vx, 0.4, cz - 0.55);
+        barrel.position.set(p.barrel.x, 0.4, p.barrel.y);
         scene.add(barrel);
+        threadMeshes['barrel' + stallIndex] = barrel;
         stallIndex++;
       } else if (p.kind === 'tram') {
         buildTram(cx, cz, p.w);
@@ -748,6 +796,9 @@ export function buildCity(scene, map, tex, fx) {
     lamps,
     buildings,
     grateSpots,
+    gate,
+    lever,
+    threadMeshes,
     update(time) {
       for (const fn of animated) fn(time);
     },
