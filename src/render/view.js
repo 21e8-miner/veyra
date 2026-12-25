@@ -18,6 +18,8 @@ const NIGHT = 0x070b14;
 const CAMERA_OFFSET = new THREE.Vector3(0, 16.5, 10.5); // high and to the south, looking down
 const LAMP_LIGHTS = 8; // how many lanterns cast real light at once
 const LAMP_REACH = 15;
+const MAX_RATIO = 1.5; // sharper than this costs a lot and is hard to see under rain and glow
+const BEAMS = 2; // how many guard lamps are real, shadow-casting lights at once
 const ROOF = new THREE.Vector4(BANK.x0, BANK.y0, BANK.x1, BANK.y1); // no rain falls inside the bank
 
 // Final colour pass: darkens the corners and leans shadows cool and highlights warm.
@@ -84,9 +86,21 @@ export class View {
 
     this.playerFigure = new PlayerFigure(scene);
     this.guardFigures = game.guards.map((g) => new GuardFigure(scene, tex.icons, fx, g));
+    this.beams = [];
+    for (let i = 0; i < BEAMS; i++) {
+      const l = new THREE.SpotLight(0xffffff, 0, 8, 0.6, 0.35, 1.4);
+      l.castShadow = true;
+      l.shadow.mapSize.set(1024, 1024);
+      l.shadow.camera.near = 0.25;
+      l.shadow.bias = -0.002;
+      scene.add(l, l.target);
+      this.beams.push({ light: l, figure: null });
+    }
+    this.flashLight = new THREE.PointLight(0x37d6c0, 0, 9, 2);
+    scene.add(this.flashLight);
     this.rain = new Rain(fx, ROOF);
     this.splashes = new Splashes(fx, ROOF);
-    this.blink = new BlinkEffect(fx);
+    this.blink = new BlinkEffect(fx, this.flashLight);
     this.motes = new Motes(fx, [
       { x: 45, z: 43, w: 5.5, d: 13, y: -0.4, count: 70, height: 3 },
       { x: 74.5, z: 8, w: 22, d: 13, y: 5, count: 80, height: 5 },
@@ -97,7 +111,7 @@ export class View {
     game.player.onBlink = (from, to) => this.blink.play(from, to);
 
     // Echo and Thread: effects, the aiming ring under the cursor, and a diamond over each Thread target.
-    this.echo = new EchoEffect(fx);
+    this.echo = new EchoEffect(fx, this.flashLight);
     this.thread = new ThreadEffect(fx);
     game.onEcho = (point) => this.echo.play(point);
     game.onThread = (target) => {
@@ -167,11 +181,14 @@ export class View {
   resize() {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const ratio = this.quality >= 2 ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    const ratio = Math.min(window.devicePixelRatio || 1, this.quality >= 3 ? 1 : MAX_RATIO);
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h);
     this.composer.setPixelRatio(ratio);
     this.composer.setSize(w, h);
+    // Soft effects do not need full resolution.
+    this.ao.setSize(Math.round((w * ratio) / 2), Math.round((h * ratio) / 2));
+    this.bloom.setSize(Math.round((w * ratio) / 2), Math.round((h * ratio) / 2));
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -179,7 +196,7 @@ export class View {
   // Called with the real time between frames. If frames stay slow, turn off the costliest
   // effects one step at a time: first ambient shadowing, then sharpness, then shadow detail.
   adapt(frameSeconds) {
-    if (this.quality >= 3 || document.visibilityState !== 'visible' || frameSeconds > 0.1) return;
+    if (this.quality >= 3 || document.visibilityState !== 'visible' || frameSeconds > 1) return;
     this.settle += frameSeconds;
     if (this.settle < 3) return; // ignore the stutter while the page first loads
     this.slow = frameSeconds > 1 / 45 ? this.slow + frameSeconds : Math.max(0, this.slow - frameSeconds * 2);
@@ -223,14 +240,14 @@ export class View {
     this.inside = game.map.inBank(Math.floor(game.player.x / TILE), Math.floor(game.player.y / TILE));
     this.playerFigure.update(dt, game.player, time);
     game.guards.forEach((g, i) => {
-      const f = this.guardFigures[i];
-      f.near = Math.hypot(g.x * S - this.target.x, g.y * S - this.target.z) < 22;
-      f.update(dt, g, time);
+      this.guardFigures[i].update(dt, g, time);
     });
+    this.assignBeams();
     this.city.bank.update(dt, time, game);
     this.roofs.update(dt, time, game);
     this.updateSpells(dt, time);
     this.blink.update(dt);
+    this.flashLight.intensity = Math.max(this.blink.flash * 45, this.echo.flash * 30);
     this.rain.update(time, this.target);
     this.alarmMix += ((game.job.alarm ? 1 : 0) - this.alarmMix) * Math.min(1, dt * 2);
     // How many screen pixels one world unit covers at a distance of one unit; sizes the point effects.
@@ -250,6 +267,37 @@ export class View {
     this.goalRing.rotation.y = -time * 0.8;
 
     this.composer.render(dt);
+  }
+
+  // Lend the real beam lights to the guards nearest the player. A guard keeps the light they
+  // have while they stay among the nearest, so beams do not swap back and forth.
+  assignBeams() {
+    const near = this.guardFigures
+      .filter((f) => f.beam.on)
+      .map((f) => ({ f, d: Math.hypot(f.beam.position.x - this.target.x, f.beam.position.z - this.target.z) }))
+      .filter((x) => x.d < 26)
+      .sort((a, b) => a.d - b.d)
+      .slice(0, BEAMS)
+      .map((x) => x.f);
+    for (const b of this.beams) if (!near.includes(b.figure)) b.figure = null;
+    for (const f of near) {
+      if (this.beams.some((b) => b.figure === f)) continue;
+      this.beams.find((b) => !b.figure).figure = f;
+    }
+    for (const { light, figure } of this.beams) {
+      light.shadow.autoUpdate = !!figure;
+      if (!figure) {
+        light.intensity = 0;
+        continue;
+      }
+      const b = figure.beam;
+      light.color.copy(b.color);
+      light.intensity = b.intensity;
+      light.distance = b.range;
+      light.angle = b.angle;
+      light.position.copy(b.position);
+      light.target.position.copy(b.target);
+    }
   }
 
   // Where the mouse points on the ground, in map pixels. The game uses it to aim Echo and Thread.

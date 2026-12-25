@@ -194,13 +194,17 @@ export class GuardFigure {
 
     // The lantern beam is the guard's sight: what it lights, the guard can see.
     // It casts real shadows, so anything behind a stall or wall is visibly dark and safe.
-    this.beam = new THREE.SpotLight(warden ? 0xdce8ff : 0xffc46a, 90, guard.range * S + 0.6, guard.halfCone, 0.35, 1.4);
-    this.beam.castShadow = true;
-    this.beam.shadow.mapSize.set(1024, 1024);
-    this.beam.shadow.camera.near = 0.25;
-    this.beam.shadow.camera.far = 9;
-    this.beam.shadow.bias = -0.002;
-    scene.add(this.beam, this.beam.target);
+    // Real shadow-casting lights are the costliest thing in the scene, so figures only describe
+    // the beam they want; the view lends its few real lights to the guards nearest the player.
+    this.beam = {
+      on: false,
+      color: new THREE.Color(warden ? 0xdce8ff : 0xffc46a),
+      intensity: 0,
+      range: guard.range * S + 0.6,
+      angle: guard.halfCone,
+      position: new THREE.Vector3(),
+      target: new THREE.Vector3(),
+    };
 
     // A faint outline of the exact sight area on the ground, for readability.
     const geo = new THREE.BufferGeometry();
@@ -237,6 +241,7 @@ export class GuardFigure {
     this.cone.visible = on;
     if (!on) {
       this.icon.visible = false;
+      this.beam.on = false;
       this.beam.intensity = 0;
       this.last = null;
       return;
@@ -267,15 +272,13 @@ export class GuardFigure {
 
     const pursuing = guard.state === 'pursue';
     const colour = pursuing ? this.red : this.warm;
+    this.beam.on = true;
     this.beam.color.lerp(colour, Math.min(1, dt * 8));
     this.beam.intensity = (pursuing ? 130 : 90 + Math.sin(time * 11) * 4) * (1 - this.fall);
     this.beam.position.set(x + dirX * 0.75, 1.2, z + dirZ * 0.75);
-    this.beam.target.position.set(x + dirX * 5, 0.25, z + dirZ * 5);
+    this.beam.target.set(x + dirX * 5, 0.25, z + dirZ * 5);
     if (pursuing) this.lanternMat.color.setRGB(3.2, 0.7, 0.5);
     else this.lanternMat.color.copy(this.lampColour);
-
-    // Only guards near the view redraw their shadows each frame; it is the costliest part of a lamp.
-    this.beam.shadow.autoUpdate = this.near !== false;
 
     const pts = guard.conePoints();
     const pos = this.cone.geometry.attributes.position;

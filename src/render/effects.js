@@ -60,16 +60,12 @@ export class Rain {
 
 // Blink: a row of fading teal afterimages, a flash of light at both ends, and a ring where you land.
 export class BlinkEffect {
-  constructor(scene) {
+  constructor(scene, light) {
     this.scene = scene;
     this.ghostGeo = new THREE.CapsuleGeometry(0.24, 0.9, 4, 10);
     this.ringGeo = new THREE.RingGeometry(0.8, 1, 40).rotateX(-Math.PI / 2);
     this.live = [];
-    this.flashes = [0, 1].map(() => {
-      const l = new THREE.PointLight(0x37d6c0, 0, 9, 2);
-      scene.add(l);
-      return l;
-    });
+    this.light = light; // one flash light, shared with Echo
     this.flash = 0;
   }
 
@@ -94,8 +90,7 @@ export class BlinkEffect {
     this.scene.add(ring);
     this.live.push({ mesh: ring, mat: ringMat, life: 0.45, age: 0, ghost: false });
 
-    this.flashes[0].position.set(from.x * S, 1 + (from.z || 0), from.y * S);
-    this.flashes[1].position.set(to.x * S, 1 + (to.z || 0), to.y * S);
+    this.light.position.set(to.x * S, 1 + (to.z || 0), to.y * S);
     this.flash = 1;
   }
 
@@ -119,8 +114,6 @@ export class BlinkEffect {
       }
     }
     this.flash = Math.max(0, this.flash - dt * 2.6);
-    this.flashes[0].intensity = this.flash * 25;
-    this.flashes[1].intensity = this.flash * 45;
   }
 }
 
@@ -243,12 +236,11 @@ export class Motes {
 // Echo: rings of teal light spreading from where the sound lands, with a brief flash.
 // This is the visual signal that stands in for the sound itself.
 export class EchoEffect {
-  constructor(scene) {
+  constructor(scene, light) {
     this.scene = scene;
     this.geo = new THREE.RingGeometry(0.92, 1, 48).rotateX(-Math.PI / 2);
     this.live = [];
-    this.light = new THREE.PointLight(0x37d6c0, 0, 8, 2);
-    scene.add(this.light);
+    this.light = light;
     this.flash = 0;
   }
 
@@ -281,7 +273,6 @@ export class EchoEffect {
       }
     }
     this.flash = Math.max(0, this.flash - dt * 1.8);
-    this.light.intensity = this.flash * 30;
   }
 }
 
