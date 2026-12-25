@@ -75,7 +75,26 @@ function normalFromHeight(heightCanvas, strength) {
   return out;
 }
 
-function finish(p, { strength = 3, blur = 1.5 } = {}) {
+// How shiny each spot is, read from the height picture: raised faces are worn smooth, sunken joints
+// stay rough. Fine speckle keeps highlights from looking like plastic. (three.js reads green.)
+function roughnessFromHeight(heightCanvas, joint, face) {
+  const s = heightCanvas.width;
+  const src = heightCanvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, s, s).data;
+  const out = makeCanvas(s);
+  const octx = out.getContext('2d');
+  const img = octx.createImageData(s, s);
+  const r = rng(97);
+  for (let i = 0; i < src.length; i += 4) {
+    const h = src[i] / 255;
+    const v = Math.max(0, Math.min(1, joint + (face - joint) * h + (r() - 0.5) * 0.12)) * 255;
+    img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+    img.data[i + 3] = 255;
+  }
+  octx.putImageData(img, 0, 0);
+  return out;
+}
+
+function finish(p, { strength = 3, blur = 1.5, joint = 1, face = 0.7 } = {}) {
   let heights = p.h;
   if (blur > 0) {
     const soft = makeCanvas(p.size);
@@ -89,11 +108,12 @@ function finish(p, { strength = 3, blur = 1.5 } = {}) {
   const map = new THREE.CanvasTexture(p.c);
   map.colorSpace = THREE.SRGBColorSpace;
   const normalMap = new THREE.CanvasTexture(normalFromHeight(heights, strength));
-  for (const t of [map, normalMap]) {
+  const roughnessMap = new THREE.CanvasTexture(roughnessFromHeight(heights, joint, face));
+  for (const t of [map, normalMap, roughnessMap]) {
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.anisotropy = 8;
   }
-  return { map, normalMap };
+  return { map, normalMap, roughnessMap };
 }
 
 function cobbles() {
@@ -119,7 +139,7 @@ function cobbles() {
     }
   }
   speckle(p, r, 2500, 0.08);
-  return finish(p, { strength: 4, blur: 2.5 });
+  return finish(p, { strength: 4, blur: 2.5, joint: 1, face: 0.55 });
 }
 
 function bricks() {
@@ -225,7 +245,7 @@ function shingles() {
     }
   }
   speckle(p, r, 2500, 0.07);
-  return finish(p, { strength: 3.5, blur: 0.8 });
+  return finish(p, { strength: 3.5, blur: 0.8, joint: 1, face: 0.9 });
 }
 
 function planks() {

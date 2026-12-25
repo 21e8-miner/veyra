@@ -75,6 +75,9 @@ The three spells share three lumen charges, which refill one every four seconds.
 | `src/render/bank.js` | The bank's interior cutaway: rooms, furniture, vault, beams, cameras, loot |
 | `src/render/roofs.js` | Rooftop catwalks, bridges, ladders, the fire escape and rain barrels |
 | `src/render/textures.js` | Paints every surface texture in code |
+| `src/render/shading.js` | Surface effects added to materials: noise, puddles, reflections, caustics, translucency, rim light |
+| `src/render/mirror.js` | Planar reflections |
+| `src/render/haze.js` | Volumetric fog and light beams |
 | `src/render/actors.js` | The thief and watchman figures and the lantern beam |
 | `src/render/effects.js` | Rain, splashes, lumen motes, and the Blink, Echo and Thread effects |
 

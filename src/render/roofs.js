@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TILE } from '../config.js';
+import { enhance } from './shading.js';
 
 // The rooftop layer: plank catwalks with iron railings, rope-railed bridges between buildings,
 // ladders and a fire escape down the walls, and the rain barrels you can hide in.
@@ -17,7 +18,8 @@ export function buildRoofs(scene, map, tex, fx, shared, lamps) {
   // ---- Catwalk planks, posts down to the roof, and railings along open edges ----
   const tiles = [];
   for (let y = 0; y < map.h; y++) for (let x = 0; x < map.w; x++) if (at(x, y) > 0) tiles.push([x, y, at(x, y)]);
-  const plankMat = new THREE.MeshStandardMaterial({ map: tex.wood.map, normalMap: tex.wood.normalMap, color: 0xc0a088, roughness: 0.7 });
+  const plankMat = new THREE.MeshStandardMaterial({ map: tex.wood.map, normalMap: tex.wood.normalMap, roughnessMap: tex.wood.roughnessMap, color: 0xc0a088, roughness: 0.7 });
+  enhance(plankMat, { noise: 0.6 });
   const planks = new THREE.InstancedMesh(new THREE.BoxGeometry(1.0, 0.08, 1.0), plankMat, tiles.length);
   tiles.forEach(([x, y, h], i) => planks.setMatrixAt(i, m4.makeTranslation(x + 0.5, h - 0.04, y + 0.5)));
   planks.castShadow = planks.receiveShadow = true;
@@ -113,7 +115,8 @@ export function buildRoofs(scene, map, tex, fx, shared, lamps) {
   }
 
   // ---- Rain barrels ----
-  const barrelMat = new THREE.MeshStandardMaterial({ map: tex.wood.map, normalMap: tex.wood.normalMap, color: 0x9a7a62, roughness: 0.75 });
+  const barrelMat = new THREE.MeshStandardMaterial({ map: tex.wood.map, normalMap: tex.wood.normalMap, roughnessMap: tex.wood.roughnessMap, color: 0x9a7a62, roughness: 0.75 });
+  enhance(barrelMat, { noise: 0.5 });
   const water = new THREE.MeshStandardMaterial({ color: 0x0a1218, roughness: 0.05, metalness: 0.4 });
   const hoopMat = ironMat;
   const barrels = map.hideSpots.map((s) => {

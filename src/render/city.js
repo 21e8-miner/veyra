@@ -3,6 +3,7 @@ import { MAP_W, MAP_H, T, PLACES, roofRise } from '../map.js';
 import { rng } from './textures.js';
 import { buildVendor } from './actors.js';
 import { buildBank } from './bank.js';
+import { enhance } from './shading.js';
 
 // Turns the map's tile grid and building list into a 3D district.
 // One tile is one unit. x runs east, z runs south, y is up.
@@ -109,21 +110,27 @@ export function buildCity(scene, map, tex, fx) {
   };
 
   // ---- Shared materials ----
+  const mirrorSurfaces = []; // meshes that show reflections, for the mirror pass
   const groundMat = new THREE.MeshStandardMaterial({
     map: tex.cobbles.map,
-    normalMap: tex.cobbles.normalMap,
+    normalMap: tex.cobbles.normalMap, roughnessMap: tex.cobbles.roughnessMap,
     normalScale: new THREE.Vector2(1.4, 1.4),
-    roughness: 0.38, // low, so the cobbles look rain-wet and pick up lamp light
+    roughness: 0.6, // damp all over; the puddles in the shader are mirror-smooth
     metalness: 0.05,
   });
+  enhance(groundMat, { noise: 0.55, wet: 0.49, mirror: { strength: 1, dry: 0.22, ripple: 0.05 } });
   const stoneMat = new THREE.MeshStandardMaterial({
-    map: tex.stone.map, normalMap: tex.stone.normalMap, roughness: 0.8, color: 0xa8b0bc,
+    map: tex.stone.map, normalMap: tex.stone.normalMap, roughnessMap: tex.stone.roughnessMap, roughness: 0.8, color: 0xa8b0bc,
   });
   const woodMat = new THREE.MeshStandardMaterial({
-    map: tex.wood.map, normalMap: tex.wood.normalMap, roughness: 0.75, color: 0xd8c8b8,
+    map: tex.wood.map, normalMap: tex.wood.normalMap, roughnessMap: tex.wood.roughnessMap, roughness: 0.75, color: 0xd8c8b8,
   });
+  enhance(stoneMat, { noise: 0.5, grime: 0.3 });
+  enhance(woodMat, { noise: 0.45 });
   const ironMat = new THREE.MeshStandardMaterial({ color: 0x3a4048, roughness: 0.45, metalness: 0.85 });
   const brassMat = new THREE.MeshStandardMaterial({ color: 0xd9a441, roughness: 0.35, metalness: 0.9 });
+  enhance(ironMat, { noise: 0.5 });
+  enhance(brassMat, { noise: 0.4 });
   const warmGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.8, 1.8, 0.7) });
   const tealGlow = new THREE.MeshBasicMaterial({ color: TEAL });
 
@@ -144,7 +151,9 @@ export function buildCity(scene, map, tex, fx) {
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.computeVertexNormals();
-    scene.add(shadowed(new THREE.Mesh(g, groundMat), false));
+    const street = shadowed(new THREE.Mesh(g, groundMat), false);
+    scene.add(street);
+    mirrorSurfaces.push(street);
 
     // More street beyond the district's edge, so the city does not end at a void.
     const far = 120;
@@ -158,63 +167,47 @@ export function buildCity(scene, map, tex, fx) {
       m.position.set(cx, 0, cz);
       m.receiveShadow = true;
       scene.add(m);
+      mirrorSurfaces.push(m);
     }
-  }
-
-  // ---- Puddles: dark mirror-smooth patches that reflect the lamps ----
-  {
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0x05080c, roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.62, depthWrite: false,
-    });
-    const geo = new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2);
-    const spots = [];
-    for (let tries = 0; tries < 900 && spots.length < 70; tries++) {
-      const x = 2 + r() * (MAP_W - 4);
-      const z = 2 + r() * (MAP_H - 4);
-      let open = true;
-      for (const [ox, oz] of [[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]]) {
-        const tx = Math.floor(x + ox);
-        const tz = Math.floor(z + oz);
-        if (map.tile(tx, tz) !== T.GROUND || map.inBank(tx, tz)) open = false;
-      }
-      if (open) spots.push([x, z]);
-    }
-    const mesh = new THREE.InstancedMesh(geo, mat, spots.length);
-    const m4 = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    spots.forEach(([x, z], i) => {
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * Math.PI);
-      m4.compose(new THREE.Vector3(x, 0.012, z), q, new THREE.Vector3(0.5 + r() * 0.9, 1, 0.3 + r() * 0.6));
-      mesh.setMatrixAt(i, m4);
-    });
-    mesh.receiveShadow = true;
-    scene.add(mesh);
   }
 
   // ---- Canal: water, quay walls, bridge ----
   let waterMat;
   {
     waterMat = new THREE.MeshStandardMaterial({
-      color: 0x06262c,
+      color: 0x0a4650,
       roughness: 0.07,
       metalness: 0.55,
       normalMap: tex.ripples,
       normalScale: new THREE.Vector2(1.6, 1.6),
       emissive: 0x0a4a44, // a trace of lumen runoff glows in the water
-      emissiveIntensity: 0.3,
+      emissiveIntensity: 0.12,
+      transparent: true,
+      opacity: 0.5, // clear enough to see the light playing on the canal bed
     });
+    enhance(waterMat, { mirror: { strength: 1.1, ripple: 0.09 } });
     tex.ripples.repeat.set(4, 8);
     const water = new THREE.Mesh(new THREE.PlaneGeometry(8, 16).rotateX(-Math.PI / 2), waterMat);
     water.position.set(45, -0.5, 43);
     water.receiveShadow = true;
     scene.add(water);
+    mirrorSurfaces.push(water);
+    // The canal bed, where the caustics fall.
+    const bedMat = new THREE.MeshStandardMaterial({
+      map: tex.stone.map, normalMap: tex.stone.normalMap, roughnessMap: tex.stone.roughnessMap, color: 0x3c6a66, roughness: 0.9,
+    });
+    enhance(bedMat, { noise: 0.8, caustics: 0.42 });
+    const bed = new THREE.Mesh(planeUV(8, 16, 4), bedMat);
+    bed.position.set(45, -1.35, 43);
+    bed.receiveShadow = true;
+    scene.add(bed);
     animated.push((t) => tex.ripples.offset.set(t * 0.012, t * 0.035));
 
     const pos = [];
     const uv = [];
     const wall = (x0, z0, x1, z1) => {
       const len = Math.hypot(x1 - x0, z1 - z0) / 4;
-      pos.push(x0, 0, z0, x1, 0, z1, x1, -1, z1, x0, 0, z0, x1, -1, z1, x0, -1, z0);
+      pos.push(x0, 0, z0, x1, 0, z1, x1, -1.4, z1, x0, 0, z0, x1, -1.4, z1, x0, -1.4, z0);
       uv.push(0, 0.25, len, 0.25, len, 0, 0, 0.25, len, 0, 0, 0);
     };
     for (let z = 0; z < MAP_H; z++) {
@@ -233,6 +226,7 @@ export function buildCity(scene, map, tex, fx) {
     g.computeVertexNormals();
     const quay = stoneMat.clone();
     quay.side = THREE.DoubleSide;
+    enhance(quay, { noise: 0.5, caustics: 0.35 });
     scene.add(new THREE.Mesh(g, quay));
 
     // Bridge deck and iron railings.
@@ -355,15 +349,20 @@ export function buildCity(scene, map, tex, fx) {
     group.position.set(b.x + b.w / 2, 0, b.y + b.h / 2);
     const wallTex = tex[style.wall];
     const mats = {
-      wall: new THREE.MeshStandardMaterial({ map: wallTex.map, normalMap: wallTex.normalMap, roughness: 0.85, color: style.tint }),
+      wall: new THREE.MeshStandardMaterial({ map: wallTex.map, normalMap: wallTex.normalMap, roughnessMap: wallTex.roughnessMap, roughness: 0.85, color: style.tint }),
       roof: new THREE.MeshStandardMaterial({
-        map: tex.shingles.map, normalMap: tex.shingles.normalMap, roughness: 0.5, metalness: 0.1, color: style.roof,
+        map: tex.shingles.map, normalMap: tex.shingles.normalMap, roughnessMap: tex.shingles.roughnessMap, roughness: 0.5, metalness: 0.1, color: style.roof,
       }),
       lit: new THREE.MeshBasicMaterial({ map: tex.windowLit }),
       dark: new THREE.MeshStandardMaterial({ map: tex.windowDark, color: 0xb4bed2, roughness: 0.12, metalness: 0.3 }),
       trim: new THREE.MeshStandardMaterial({ map: tex.wood.map, roughness: 0.7, color: 0x8a7868 }),
       glow: new THREE.MeshBasicMaterial({ color: style.flat ? TEAL : WARM }),
     };
+
+    // Rain-streaked, dirtier near the street; the canal warehouses also catch light off the water.
+    enhance(mats.wall, { noise: 0.6, grime: 0.4, ...(b.kind.startsWith('warehouse') ? { caustics: 0.12 } : {}) });
+    enhance(mats.roof, { noise: 0.6 });
+    enhance(mats.trim, { noise: 0.4 });
 
     const walls = shadowed(new THREE.Mesh(boxUV(b.w, H, b.h, 3), mats.wall));
     walls.position.y = H / 2;
@@ -570,14 +569,18 @@ export function buildCity(scene, map, tex, fx) {
   }
 
   // ---- The inside of the bank ----
-  const bank = buildBank(scene, map, tex, fx, lamps, { stoneMat, woodMat, ironMat, brassMat });
+  const bank = buildBank(scene, map, tex, fx, lamps, { stoneMat, woodMat, ironMat, brassMat, mirrorSurfaces });
 
   // ---- Market stalls, vendors, crate stacks and the tram ----
   {
-    const clothMats = tex.awnings.map((map) => new THREE.MeshStandardMaterial({ map, roughness: 0.9, side: THREE.DoubleSide }));
+    // Awning cloth lets the lantern under it glow through, and fruit is a little translucent.
+    const clothMats = tex.awnings.map((map) => enhance(
+      new THREE.MeshStandardMaterial({ map, roughness: 0.9, side: THREE.DoubleSide }),
+      { noise: 0.35, sss: { colour: 0xffc890, strength: 0.5 } },
+    ));
     const goodsGeo = new THREE.SphereGeometry(0.12, 8, 6);
-    const goodsMats = [0xc94f4f, 0xd9a441, 0x527b68, 0xe16b8c].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6 }));
-    const crateMat = new THREE.MeshStandardMaterial({ map: tex.wood.map, normalMap: tex.wood.normalMap, roughness: 0.8, color: 0xc8f0d4 });
+    const goodsMats = [0xc94f4f, 0xd9a441, 0x527b68, 0xe16b8c].map((c) => enhance(new THREE.MeshStandardMaterial({ color: c, roughness: 0.45 }), { noise: 0.3, sss: { colour: 0xffb080, strength: 1 } }));
+    const crateMat = new THREE.MeshStandardMaterial({ map: tex.wood.map, normalMap: tex.wood.normalMap, roughnessMap: tex.wood.roughnessMap, roughness: 0.8, color: 0xc8f0d4 });
     const barrelGeo = new THREE.CylinderGeometry(0.3, 0.26, 0.8, 12);
     let stallIndex = 0;
     for (const p of map.props) {
@@ -789,7 +792,7 @@ export function buildCity(scene, map, tex, fx) {
         varying float vEdge;
         void main() {
           // clamp first: a negative number raised to a power is undefined and would blacken the screen
-          float a = pow(clamp(1.0 - vDown, 0.0, 1.0), 1.6) * pow(clamp(vEdge, 0.0, 1.0), 1.5) * 0.2;
+          float a = pow(clamp(1.0 - vDown, 0.0, 1.0), 1.6) * pow(clamp(vEdge, 0.0, 1.0), 1.5) * 0.09;
           gl_FragColor = vec4(1.0, 0.62, 0.26, a);
         }`,
     });
@@ -806,6 +809,7 @@ export function buildCity(scene, map, tex, fx) {
     buildings,
     bank,
     materials: { stoneMat, woodMat, ironMat, brassMat },
+    mirrorSurfaces,
     grateSpots,
     gate,
     lever,

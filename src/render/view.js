@@ -11,6 +11,9 @@ import { makeTextures } from './textures.js';
 import { buildCity } from './city.js';
 import { buildRoofs } from './roofs.js';
 import { PlayerFigure, GuardFigure } from './actors.js';
+import { shared } from './shading.js';
+import { Mirror } from './mirror.js';
+import { HazePass } from './haze.js';
 import { Rain, BlinkEffect, Splashes, Motes, EchoEffect, ThreadEffect } from './effects.js';
 
 const S = 1 / TILE;
@@ -142,9 +145,18 @@ export class View {
     fx.add(this.goal, this.goalRing);
 
     const size = new THREE.Vector2(1, 1);
-    const targetBuffer = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+    const targetBuffer = new THREE.WebGLRenderTarget(1, 1, {
+      type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1),
+    });
     this.composer = new EffectComposer(renderer, targetBuffer);
-    this.composer.addPass(new RenderPass(scene, this.camera));
+    const main = new RenderPass(scene, this.camera);
+    const renderMain = main.render.bind(main);
+    main.render = (r, writeBuffer, readBuffer, ...rest) => {
+      renderMain(r, writeBuffer, readBuffer, ...rest);
+      this.haze.depth = readBuffer.depthTexture; // the fog needs to know how far away everything is
+    };
+    this.composer.addPass(main);
+    this.mirror = new Mirror(scene, fx, this.city.mirrorSurfaces, this.city.buildings);
     // Ambient shadowing: darkens creases where walls meet the ground and objects sit on it.
     this.ao = new GTAOPass(scene, this.camera, 1, 1);
     this.ao.updateGtaoMaterial({ radius: 0.7, distanceExponent: 1.4, thickness: 1.2, scale: 1.25, samples: 8 });
@@ -161,6 +173,8 @@ export class View {
       fx.visible = true;
     };
     this.composer.addPass(this.ao);
+    this.haze = new HazePass(this.camera, this.lampLights, this.beams);
+    this.composer.addPass(this.haze);
     this.bloom = new UnrealBloomPass(size, 0.55, 0.65, 0.9);
     this.composer.addPass(this.bloom);
     this.grade = new ShaderPass(GRADE);
@@ -187,16 +201,19 @@ export class View {
     this.composer.setPixelRatio(ratio);
     this.composer.setSize(w, h);
     // Soft effects do not need full resolution.
+    const mirrorScale = Math.min(0.5, 900 / (w * ratio));
+    this.mirror.setSize(w * ratio * mirrorScale, h * ratio * mirrorScale);
     this.ao.setSize(Math.round((w * ratio) / 2), Math.round((h * ratio) / 2));
     this.bloom.setSize(Math.round((w * ratio) / 2), Math.round((h * ratio) / 2));
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
 
-  // Called with the real time between frames. If frames stay slow, turn off the costliest
-  // effects one step at a time: first ambient shadowing, then sharpness, then shadow detail.
+  // Called with the real time between frames. If frames stay slow, turn off the costliest effects
+  // one step at a time: ambient shadowing, then reflections and fog, then sharpness, then
+  // shadow detail and rain.
   adapt(frameSeconds) {
-    if (this.quality >= 3 || document.visibilityState !== 'visible' || frameSeconds > 1) return;
+    if (this.quality >= 4 || document.visibilityState !== 'visible' || frameSeconds > 1) return;
     this.settle += frameSeconds;
     if (this.settle < 3) return; // ignore the stutter while the page first loads
     this.slow = frameSeconds > 1 / 45 ? this.slow + frameSeconds : Math.max(0, this.slow - frameSeconds * 2);
@@ -205,8 +222,9 @@ export class View {
     this.settle = 1.5;
     this.quality++;
     if (this.quality === 1) this.ao.enabled = false;
-    if (this.quality === 2) this.resize();
-    if (this.quality === 3) {
+    if (this.quality === 2) this.mirror.enabled = this.haze.enabled = false;
+    if (this.quality === 3) this.resize();
+    if (this.quality === 4) {
       this.moon.shadow.mapSize.set(1024, 1024);
       this.moon.shadow.map?.dispose();
       this.moon.shadow.map = null;
@@ -266,6 +284,9 @@ export class View {
     this.goal.rotation.y = time * 1.5;
     this.goalRing.rotation.y = -time * 0.8;
 
+    shared.uShadeTime.value = time;
+    this.haze.inside += ((this.inside ? 1 : 0) - this.haze.inside) * Math.min(1, dt * 3);
+    this.mirror.render(this.renderer, this.camera);
     this.composer.render(dt);
   }
 
@@ -397,7 +418,8 @@ export class View {
       b.opacity += (want - b.opacity) * Math.min(1, dt * 9);
       const see = b.opacity < 0.99;
       for (const m of b.mats) {
-        m.opacity = b.opacity;
+        // Glowing parts are far brighter than white, so they must fade harder to disappear with the rest.
+        m.opacity = m.isMeshBasicMaterial ? b.opacity ** 3 : b.opacity;
         if (m.transparent !== see) {
           m.transparent = see;
           m.depthWrite = !see;

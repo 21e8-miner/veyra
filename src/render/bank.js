@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { TILE } from '../config.js';
 import { T, BANK } from '../map.js';
 import { CONE_RAYS } from '../guard.js';
+import { enhance } from './shading.js';
 
 // The inside of the Bank of the Veil, shown as a cutaway when the player goes in:
 // marble floors, low walls, furniture, the vault, cameras, beams, the console and the loot.
@@ -151,7 +152,7 @@ function boxUV(w, h, d, scale) {
 }
 
 export function buildBank(scene, map, tex, fx, lamps, shared) {
-  const { stoneMat, woodMat, ironMat, brassMat } = shared;
+  const { stoneMat, woodMat, ironMat, brassMat, mirrorSurfaces } = shared;
   const group = new THREE.Group(); // the interior; the view shows it only while the bank is see-through
   scene.add(group);
   const add = (mesh, parent = group, cast = true) => {
@@ -170,10 +171,11 @@ export function buildBank(scene, map, tex, fx, lamps, shared) {
   marble.repeat.set(bw / 2, bd / 2);
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(bw, bd).rotateX(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ map: marble, roughness: 0.16, metalness: 0.15, color: 0xb8b8b8 }),
+    enhance(new THREE.MeshStandardMaterial({ map: marble, roughness: 0.16, metalness: 0.15, color: 0xb8b8b8 }), { noise: 0.25, mirror: { strength: 0.9, ripple: 0.02 } }),
   );
   floor.position.set(BANK.x0 + bw / 2, 0.012, BANK.y0 + bd / 2);
   add(floor, group, false);
+  mirrorSurfaces.push(floor);
   const carpetMat = new THREE.MeshStandardMaterial({ map: carpetTexture(), roughness: 0.95 });
   for (const [x0, z0, x1, z1] of [[71.4, 9.4, 83.6, 12.7], [65.4, 11.2, 69.6, 12.7]]) {
     carpetMat.map.repeat.set(1, 1);
@@ -183,7 +185,8 @@ export function buildBank(scene, map, tex, fx, lamps, shared) {
   }
 
   // ---- Walls: low cutaway walls with dark caps, round columns where a wall stands alone ----
-  const wallMat = new THREE.MeshStandardMaterial({ map: tex.stone.map, normalMap: tex.stone.normalMap, roughness: 0.8, color: 0xe2d8c6 });
+  const wallMat = new THREE.MeshStandardMaterial({ map: tex.stone.map, normalMap: tex.stone.normalMap, roughnessMap: tex.stone.roughnessMap, roughness: 0.8, color: 0xe2d8c6 });
+  enhance(wallMat, { noise: 0.4, grime: 0.15 });
   const capMat = new THREE.MeshStandardMaterial({ color: 0x1a2029, roughness: 0.6 });
   const isWall = (x, y) => map.tile(x, y) === T.WALL;
   const walls = [];
@@ -254,7 +257,8 @@ export function buildBank(scene, map, tex, fx, lamps, shared) {
   }
 
   // ---- Furniture ----
-  const darkWood = new THREE.MeshStandardMaterial({ map: tex.wood.map, normalMap: tex.wood.normalMap, color: 0x8a6a5a, roughness: 0.5 });
+  const darkWood = new THREE.MeshStandardMaterial({ map: tex.wood.map, normalMap: tex.wood.normalMap, roughnessMap: tex.wood.roughnessMap, color: 0x8a6a5a, roughness: 0.5 });
+  enhance(darkWood, { noise: 0.4 });
   const paper = new THREE.MeshStandardMaterial({ color: 0xe8e0cc, roughness: 0.9 });
   const consoleScreen = new THREE.MeshBasicMaterial({ color: TEAL.clone() });
   const monitorsMat = new THREE.MeshBasicMaterial({ map: monitorsTexture(), color: new THREE.Color(1.6, 1.6, 1.6) });
@@ -276,7 +280,7 @@ export function buildBank(scene, map, tex, fx, lamps, shared) {
       const lampX = cx + f.w / 2 - 0.3;
       const stem = add(new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.05, 0.35, 8), brassMat));
       stem.position.set(lampX, 0.99, cz - 0.15);
-      const shade = add(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.15, 0.1, 12, 1, true), new THREE.MeshStandardMaterial({ color: 0x2f6a4e, emissive: 0x1a4a30, side: THREE.DoubleSide })));
+      const shade = add(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.15, 0.1, 12, 1, true), enhance(new THREE.MeshStandardMaterial({ color: 0x2f6a4e, emissive: 0x1a4a30, side: THREE.DoubleSide }), { sss: { colour: 0xc0ffc0, strength: 2 } })));
       shade.position.set(lampX, 1.18, cz - 0.15);
       const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), new THREE.MeshBasicMaterial({ color: GOLD }));
       bulb.position.set(lampX, 1.14, cz - 0.15);

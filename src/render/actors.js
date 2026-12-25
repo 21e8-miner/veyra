@@ -1,15 +1,19 @@
 import * as THREE from 'three';
 import { TILE } from '../config.js';
 import { CONE_RAYS } from '../guard.js';
+import { enhance } from './shading.js';
 
 // The people in the city. Each figure is built from simple shapes and animated in code.
 // Positions come from the game in map pixels and are divided by TILE here.
 
 const S = 1 / TILE;
 
-// Every part glows very slightly in its own colour, so figures never vanish into a dark alley.
-function part(geo, color, x, y, z, opts = {}) {
-  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 0.8, emissive: color, emissiveIntensity: 0.22, ...opts }));
+// A cool rim of moonlight outlines every figure, so they read against dark streets, and cloth and
+// skin let a little light through. `glow` adds a faint light of their own.
+function part(geo, color, x, y, z, { glow = 0.12, ...opts } = {}) {
+  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.8, emissive: color, emissiveIntensity: glow, ...opts });
+  enhance(mat, { noise: 0.35, sss: { colour: 0xffa070, strength: 0.4 }, rim: { colour: 0x86a4e8, strength: 0.22 } });
+  const m = new THREE.Mesh(geo, mat);
   m.position.set(x, y, z);
   m.castShadow = true;
   m.receiveShadow = true;

@@ -59,19 +59,34 @@ There are no image or model files. Everything is generated in code when the page
 
 ## Lighting and effects
 
-- Moonlight with soft shadows.
-- Lanterns on buildings and stalls. The eight nearest the view cast real light and fade in and out smoothly as you move. Each has a faint cone of lit mist beneath it.
-- The watchman's lantern is a shadow-casting spotlight matched to the guard's sight range and angle.
-- Ambient shadowing that darkens the creases where walls meet the street and objects sit on the ground.
-- Glow (bloom) on anything brighter than white: windows, lanterns, lumen.
-- Rain as a few thousand streaks, with small rings where drops land. Both are moved on the graphics card.
-- Lumen: glowing street grates, and teal motes drifting up from the canal, the bank and the grates.
-- Fog that fades distant streets into the night, and a row of dark towers beyond the district.
-- A final colour pass that cools the shadows, warms the highlights, darkens the corners and adds a little film grain.
+| Technique | Where it shows | Code |
+|---|---|---|
+| Procedural noise | Stains and grit on every surface, the shape of puddles, drifting mist | `shading.js` |
+| Normal maps | Bumps on cobbles, brick, stone, slates and wood | `textures.js` |
+| Roughness maps | Worn faces shine, joints stay dull | `textures.js` |
+| Ambient occlusion | Creases where walls meet the street | `view.js` |
+| Soft directional shadows | Moonlight | `view.js` |
+| Subsurface scattering | Awnings lit from beneath, fruit, skin, the desk lamp's shade | `shading.js` |
+| Planar reflections | Puddles, damp cobbles, the canal, the bank's marble floor | `mirror.js` |
+| Caustics | The canal bed, its walls, and faintly on the warehouses beside it | `shading.js` |
+| Fresnel rim light | A cool outline on every figure | `shading.js` |
+| Volumetric fog | Ground mist, lantern halos, guards' lamp beams with real shadows cut in them | `haze.js` |
+| Emissive bloom | Windows, lanterns, lumen | `view.js` |
+| ACES filmic tone mapping | The whole picture | `view.js` |
+
+`enhance(material, options)` in `shading.js` adds the surface effects to any standard material.
+
+Also: rain with rings where drops land, lumen motes, street grates, distant towers, and a final colour pass with a little film grain.
+
+### Keeping it fast
+
+- Eight lanterns and two guard lamps are real lights at a time, lent to whichever are nearest. Every extra shadow-casting light is paid for by every pixel on screen, so do not give each guard their own.
+- Reflections, mist, glow and ambient occlusion are drawn at reduced resolution.
+- Measure with a forced GPU read-back in a visible browser. Timings from a hidden tab are not reliable.
 
 ## Slow computers
 
-The game watches its own frame rate. If it stays below about 45 frames a second, it turns things off one step at a time: ambient shadowing first, then screen sharpness, then shadow detail and rain.
+The game watches its own frame rate. If it stays below about 45 frames a second, it turns things off one step at a time: ambient occlusion, then reflections and mist, then screen sharpness, then shadow detail and rain.
 
 ## Player silhouette
 
